@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { impactPeriodRange, summarizeImpact } from './impactMath.ts'
 import { compareRecordValues, sortRecordRows } from './recordSorting.ts'
-import { readCachedImpact } from './impactLoadCache.ts'
+import { readCachedImpact, readSharedCachedImpact } from './impactLoadCache.ts'
+import { loadCachedImpactRecord, prefetchImpactRecords } from './impactRecordCache.ts'
 
 test('Impact loads reuse fresh results and refresh expired cache entries', async () => {
   const cache = new Map()
@@ -18,6 +19,42 @@ test('Impact loads reuse fresh results and refresh expired cache entries', async
   assert.equal(reads, 2)
   controller.abort()
   await assert.rejects(load(), { name: 'AbortError' })
+})
+
+test('Impact startup preload and a view share one request without coupling cancellation', async () => {
+  const cache = new Map(), preload = new AbortController(), view = new AbortController()
+  let reads = 0, finish
+  const load = (signal) => readSharedCachedImpact(cache, 'staff|month', signal, async () => {
+    reads++
+    return new Promise((resolve) => { finish = resolve })
+  })
+  const background = load(preload.signal)
+  const clickedView = load(view.signal)
+  preload.abort()
+  await assert.rejects(background, { name: 'AbortError' })
+  finish({ ready: true })
+  assert.deepEqual(await clickedView, { ready: true })
+  assert.equal(reads, 1)
+})
+
+test('Impact detail prefetch is bounded and click loads join its cache', async () => {
+  let active = 0, maximum = 0, calls = 0
+  const rows = Array.from({ length: 20 }, (_, index) => index)
+  await prefetchImpactRecords(rows, async (row) => {
+    calls++
+    active++
+    maximum = Math.max(maximum, active)
+    await new Promise((resolve) => setTimeout(resolve, 1))
+    active--
+    return row
+  }, 3)
+  assert.equal(calls, rows.length)
+  assert.ok(maximum <= 3)
+
+  const first = loadCachedImpactRecord('services:record-1', async () => ({ read: 1 }))
+  const second = loadCachedImpactRecord('services:record-1', async () => ({ read: 2 }))
+  assert.deepEqual(await first, { read: 1 })
+  assert.deepEqual(await second, { read: 1 })
 })
 
 test('My Impact reporting periods use calendar week/month/quarter and October fiscal-year boundaries', () => {
@@ -121,6 +158,21 @@ test('My Impact shows aggregates before resolving client display names', () => {
   assert.match(service, /export function loadImpactClientDetails\(/)
   assert.match(service, /clientRecordId: '', clientName: ''/)
   assert.match(service, /clientCountReady: false/)
+})
+
+test('Impact startup warms the authorized default period and record lists warm detail views', () => {
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
+  const panel = readFileSync(new URL('./ImpactManagementPanel.tsx', import.meta.url), 'utf8')
+  const services = readFileSync(new URL('./services.ts', import.meta.url), 'utf8')
+  const helpline = readFileSync(new URL('./helpline.ts', import.meta.url), 'utf8')
+  const clientProfile = readFileSync(new URL('./clientProfile.ts', import.meta.url), 'utf8')
+  assert.match(app, /if \(!canViewReports \|\| isUserPreview\) return[\s\S]*?prefetchStaffImpact\(staffName\)/)
+  assert.match(panel, /prefetchServicesDetailRecords\(detail\.services\.slice\(0, 12\)\)/)
+  assert.match(panel, /prefetchHelplineDetailRecords\(detail\.calls\.slice\(0, 12\)\)/)
+  assert.match(services, /loadCachedImpactRecord\(key, \(\) => loadServicesDetailRecordUncached/)
+  assert.match(helpline, /loadCachedImpactRecord\(helplineDetailCacheKey\(rowId, recordIdHint\)/)
+  assert.match(panel, /canOpenClientRecords && detail\?\.calls\?\.length/)
+  assert.match(clientProfile, /loadCachedImpactRecord\(clientProfileDetailCacheKey\(rowId, recordIdHint\)/)
 })
 
 test('Roster date columns sort oldest to newest with the shared folder sort rules', () => {

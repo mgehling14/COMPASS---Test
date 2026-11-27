@@ -3,7 +3,7 @@ import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo
 import { ensureAuthToken, getAuthToken } from './auth'
 import { excludeArchived } from './archive'
 import { readDataverseRecordPages } from './dataverseRecordPages'
-import { readCachedImpact } from './impactLoadCache'
+import { readSharedCachedImpact } from './impactLoadCache'
 import { impactPeriodRange, summarizeImpact, type ImpactHelplineRecord, type ImpactMetrics, type ImpactPeriod, type ImpactServiceRecord } from './impactMath'
 export { impactPeriodRange, summarizeImpact } from './impactMath'
 export type { ImpactPeriod, ImpactMetrics, ImpactServiceRecord, ImpactHelplineRecord } from './impactMath'
@@ -70,15 +70,15 @@ async function loadStaffImpactUncached(staffName: string, period: ImpactPeriod, 
 
 export function loadStaffImpact(staffName: string, period: ImpactPeriod, signal: AbortSignal): Promise<ImpactMetrics> {
   const key = `${staffName.trim().toLocaleLowerCase()}|${period}`
-  return readCachedImpact(impactCache, key, signal, () => loadStaffImpactUncached(staffName, period, signal))
+  return readSharedCachedImpact(impactCache, key, signal, (requestSignal) => loadStaffImpactUncached(staffName, period, requestSignal))
 }
 
 export function loadImpactClientDetails(services: ImpactServiceRecord[], signal: AbortSignal): Promise<ImpactClientSummary[]> {
   const clientIds = [...new Set(services.map((row) => cleanId(row.clientId)).filter(Boolean))].sort()
   if (!clientIds.length) return Promise.resolve([])
   const key = clientIds.join('|')
-  return readCachedImpact(clientDetailsCache, key, signal, async () => {
-    const clients = (await Promise.all(chunks(clientIds).map((ids) => readRows(CLIENT_TABLE, { '$select': 'cmps_clientprofileid,cmps_recordid,cmps_name,cmps_middlename,cmps_lastname', '$filter': idsFilter('cmps_clientprofileid', ids) }, signal)))).flat()
+  return readSharedCachedImpact(clientDetailsCache, key, signal, async (requestSignal) => {
+    const clients = (await Promise.all(chunks(clientIds).map((ids) => readRows(CLIENT_TABLE, { '$select': 'cmps_clientprofileid,cmps_recordid,cmps_name,cmps_middlename,cmps_lastname', '$filter': idsFilter('cmps_clientprofileid', ids) }, requestSignal)))).flat()
     return clients.map((row) => ({ id: cleanId(row.cmps_clientprofileid), recordId: String(row.cmps_recordid || '').trim(), name: [row.cmps_name, row.cmps_middlename, row.cmps_lastname].filter(Boolean).join(' ').trim() }))
   })
 }
@@ -87,8 +87,22 @@ export function loadImpactEnrollmentDetails(services: ImpactServiceRecord[], sig
   const enrollmentIds = [...new Set(services.map((row) => cleanId(row.enrollmentId)).filter(Boolean))].sort()
   if (!enrollmentIds.length) return Promise.resolve([])
   const key = enrollmentIds.join('|')
-  return readCachedImpact(enrollmentLinksCache, key, signal, async () => {
-    const enrollments = (await Promise.all(chunks(enrollmentIds).map((ids) => readRows(ENROLLMENT_TABLE, { '$select': 'cmps_programenrollment1id,cmps_program,_cmps_clientid_value', '$filter': excludeArchived(idsFilter('cmps_programenrollment1id', ids)) }, signal)))).flat()
+  return readSharedCachedImpact(enrollmentLinksCache, key, signal, async (requestSignal) => {
+    const enrollments = (await Promise.all(chunks(enrollmentIds).map((ids) => readRows(ENROLLMENT_TABLE, { '$select': 'cmps_programenrollment1id,cmps_program,_cmps_clientid_value', '$filter': excludeArchived(idsFilter('cmps_programenrollment1id', ids)) }, requestSignal)))).flat()
     return enrollments.map((row) => ({ id: cleanId(row.cmps_programenrollment1id), clientId: cleanId(row._cmps_clientid_value), program: getLabel(row, 'cmps_program') }))
   })
+}
+
+/** Warm the default My Impact period and its client/enrollment links after app startup. */
+export async function prefetchStaffImpact(staffName: string) {
+  if (!staffName.trim()) return
+  const signal = new AbortController().signal
+  const metrics = await loadStaffImpact(staffName, 'month', signal)
+  const enrollments = await loadImpactEnrollmentDetails(metrics.services, signal)
+  const enrollmentById = new Map(enrollments.map((row) => [row.id, row]))
+  const services = metrics.services.map((row) => {
+    const enrollment = enrollmentById.get(row.enrollmentId)
+    return enrollment ? { ...row, clientId: enrollment.clientId, program: enrollment.program } : row
+  })
+  await loadImpactClientDetails(services, signal)
 }

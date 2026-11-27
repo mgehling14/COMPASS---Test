@@ -2,6 +2,7 @@ import { getClient } from '@microsoft/power-apps/data'
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo'
 import { ensureAuthToken, getAuthToken } from './auth'
 import { excludeArchived } from './archive'
+import { invalidateCachedImpactRecord, loadCachedImpactRecord, prefetchImpactRecords } from './impactRecordCache'
 
 export const HELPLINES_TABLE_ALIAS = 'cmps_helplines'
 export const HELPLINES_OPTION_SET_BASE_VALUE = 125570000
@@ -738,7 +739,7 @@ async function loadHelplineDetailRuntime(rowId: string, recordIdHint = ''): Prom
   return mapHelplineDetailRow(rows[0])
 }
 
-export async function loadHelplineDetailRecord(rowId: string, recordIdHint = ''): Promise<HelplineDetailRecord> {
+async function loadHelplineDetailRecordUncached(rowId: string, recordIdHint = ''): Promise<HelplineDetailRecord> {
   const cleanId = String(rowId || '').trim()
   const cleanRecordId = String(recordIdHint || '').trim()
   if (!cleanId && !cleanRecordId) throw new Error('Missing Helpline row id and record id for detail load.')
@@ -749,6 +750,19 @@ export async function loadHelplineDetailRecord(rowId: string, recordIdHint = '')
   } catch {
     return loadHelplineDetailRuntime(cleanId, cleanRecordId)
   }
+}
+
+function helplineDetailCacheKey(rowId: string, recordIdHint = '') {
+  const id = String(rowId || '').replace(/[{}]/g, '').trim().toLocaleLowerCase()
+  return `helpline:${id || String(recordIdHint || '').trim().toLocaleLowerCase()}`
+}
+
+export function loadHelplineDetailRecord(rowId: string, recordIdHint = ''): Promise<HelplineDetailRecord> {
+  return loadCachedImpactRecord(helplineDetailCacheKey(rowId, recordIdHint), () => loadHelplineDetailRecordUncached(rowId, recordIdHint))
+}
+
+export function prefetchHelplineDetailRecords(records: Array<{ id: string; recordId?: string }>) {
+  return prefetchImpactRecords(records.slice(0, 12), (record) => loadHelplineDetailRecord(record.id, record.recordId || ''))
 }
 
 export async function createHelplineResponse(values: HelplinePayload): Promise<{ id: string; recordId: string }> {
@@ -835,6 +849,7 @@ export async function updateHelplineResponse(rowId: string, values: HelplinePayl
     } as any)
 
     if (!result?.success) throw new Error(parseConnectorErrorMessage(result?.error || result))
+    invalidateCachedImpactRecord(`helpline:${cleanId.replace(/[{}]/g, '').toLocaleLowerCase()}`)
     return
   }
 
@@ -857,4 +872,5 @@ export async function updateHelplineResponse(rowId: string, values: HelplinePayl
   })
 
   if (!response.ok) throw new Error(await response.text())
+  invalidateCachedImpactRecord(`helpline:${cleanId.replace(/[{}]/g, '').toLocaleLowerCase()}`)
 }

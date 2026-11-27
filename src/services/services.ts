@@ -4,6 +4,7 @@ import { ensureAuthToken, getAuthToken } from './auth'
 import { excludeArchived } from './archive'
 import { formatServiceSiteLabel } from './serviceSiteLabels'
 import { readDataverseRecordPages } from './dataverseRecordPages'
+import { invalidateCachedImpactRecord, loadCachedImpactRecord, prefetchImpactRecords } from './impactRecordCache'
 
 export const SERVICES_TABLE_ALIAS = 'cmps_serviceses'
 export const SERVICES_OPTION_SET_BASE_VALUE = 125570000
@@ -986,6 +987,7 @@ export async function updateServicesResponse(rowId: string, values: ServicesPayl
     } as any)
 
     if (!result?.success) throw new Error(parseConnectorErrorMessage(result?.error || result))
+    invalidateCachedImpactRecord(`services:${normalizeGuid(cleanId)}`)
     return
   }
 
@@ -1007,6 +1009,7 @@ export async function updateServicesResponse(rowId: string, values: ServicesPayl
   })
 
   if (!response.ok) throw new Error(await response.text())
+  invalidateCachedImpactRecord(`services:${normalizeGuid(cleanId)}`)
 }
 
 function rowMatchesEnrollmentLookup(row: Record<string, unknown>, enrollmentRowId: string): boolean {
@@ -1068,7 +1071,7 @@ export async function listServicesForProgramEnrollmentRecord(programEnrollmentRo
 }
 
 
-export async function loadServicesDetailRecord(rowId: string, recordIdHint = ''): Promise<ServicesDetailRecord> {
+async function loadServicesDetailRecordUncached(rowId: string, recordIdHint = ''): Promise<ServicesDetailRecord> {
   const cleanId = String(rowId || '').trim()
   const cleanRecordId = String(recordIdHint || '').trim()
   if (!cleanId && !cleanRecordId) throw new Error('Missing Services row id and record id for detail load.')
@@ -1146,4 +1149,17 @@ export async function loadServicesDetailRecord(rowId: string, recordIdHint = '')
   const rows: Array<Record<string, unknown>> = Array.isArray(body?.value) ? body.value : []
   if (rows.length === 0) throw new Error(`No Services record found for Record ID ${cleanRecordId}.`)
   return mapServicesDetailRow(rows[0])
+}
+
+function servicesDetailCacheKey(rowId: string, recordIdHint = '') {
+  return `services:${normalizeGuid(rowId) || String(recordIdHint || '').trim().toLocaleLowerCase()}`
+}
+
+export function loadServicesDetailRecord(rowId: string, recordIdHint = ''): Promise<ServicesDetailRecord> {
+  const key = servicesDetailCacheKey(rowId, recordIdHint)
+  return loadCachedImpactRecord(key, () => loadServicesDetailRecordUncached(rowId, recordIdHint))
+}
+
+export function prefetchServicesDetailRecords(records: Array<{ id: string; recordId?: string }>) {
+  return prefetchImpactRecords(records.slice(0, 12), (record) => loadServicesDetailRecord(record.id, record.recordId || ''))
 }

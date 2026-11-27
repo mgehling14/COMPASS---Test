@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { loadImpactClientDetails, loadImpactEnrollmentDetails, loadStaffImpact } from './impactMetrics'
+import { prefetchServicesDetailRecords } from './services'
+import { prefetchHelplineDetailRecords } from './helpline'
+import { prefetchClientProfileDetailRecords } from './clientProfile'
 import type { ImpactHelplineRecord, ImpactMetrics, ImpactPeriod, ImpactServiceRecord } from './impactMath'
 import ActiveClientRoster from './ActiveClientRosterPanel'
 import type { ActiveRosterRow } from './activeClientRoster'
@@ -12,6 +15,7 @@ type Props = {
   onOpenService: (record: ImpactServiceRecord) => boolean
   onOpenHelpline: (record: ImpactHelplineRecord) => boolean
   onOpenClient: (clientId: string, recordId: string) => boolean
+  canOpenClientRecords: boolean
   authorizedPrograms: string[]
   onOpenRosterClient: (row: ActiveRosterRow) => boolean
   onOpenRosterProgramEnrollment: (row: ActiveRosterRow) => boolean
@@ -51,7 +55,7 @@ function ImpactPie({ title, slices, total, valueLabel, onPick }: { title: string
   </section>
 }
 
-export default function ImpactManagementPanel({ staffName, programsLoading, programsError, onOpenService, onOpenHelpline, onOpenClient, authorizedPrograms, onOpenRosterClient, onOpenRosterProgramEnrollment, onOpenRosterService, onOpenRosterBedEnrollment }: Props) {
+export default function ImpactManagementPanel({ staffName, programsLoading, programsError, onOpenService, onOpenHelpline, onOpenClient, canOpenClientRecords, authorizedPrograms, onOpenRosterClient, onOpenRosterProgramEnrollment, onOpenRosterService, onOpenRosterBedEnrollment }: Props) {
   const [period, setPeriod] = useState<ImpactPeriod>('month')
   const [metrics, setMetrics] = useState<ImpactMetrics | null>(null)
   const [loading, setLoading] = useState(true)
@@ -72,18 +76,56 @@ export default function ImpactManagementPanel({ staffName, programsLoading, prog
         })
         const clientsServed = new Set(linkedServices.map((row) => row.clientId).filter(Boolean)).size
         setMetrics((current) => current ? { ...current, services: linkedServices, clientsServed, clientCountReady: true } : current)
-        return loadImpactClientDetails(linkedServices, controller.signal).then((clients) => {
-          if (controller.signal.aborted || !clients.length) return
-          const clientById = new Map(clients.map((client) => [client.id, client]))
-          setMetrics((current) => current ? { ...current, services: current.services.map((row) => {
-            const client = clientById.get(row.clientId)
-            return client ? { ...row, clientRecordId: client.recordId, clientName: client.name } : row
-          }) } : current)
+        setDetail((current) => {
+          if (!current?.services) return current
+          const byId = new Map(linkedServices.map((row) => [row.id, row]))
+          let changed = false
+          const services = current.services.map((row) => {
+            const linked = byId.get(row.id)
+            if (!linked || row.clientId === linked.clientId && row.program === linked.program) return row
+            changed = true
+            return { ...row, clientId: linked.clientId, program: linked.program }
+          })
+          return changed ? { ...current, services } : current
         })
       }).catch(() => {})
     }).catch((reason) => { if (!controller.signal.aborted) { setMetrics(null); setError(String((reason as Error)?.message || reason)); setLoading(false) } })
     return () => controller.abort()
   }, [staffName, period])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    if (detail?.services?.length) {
+      void prefetchServicesDetailRecords(detail.services.slice(0, 12))
+      if (canOpenClientRecords) {
+        const clients = [...new Map(detail.services.filter((row) => row.clientId).map((row) => [row.clientId, { id: row.clientId, recordId: row.clientRecordId }] as const)).values()]
+        void prefetchClientProfileDetailRecords(clients)
+      }
+      if (detail.services.some((row) => row.clientId && !row.clientName)) {
+        void loadImpactClientDetails(detail.services, controller.signal).then((clients) => {
+          if (controller.signal.aborted || !clients.length) return
+          const clientById = new Map(clients.map((client) => [client.id, client]))
+          setDetail((current) => {
+            if (!current?.services) return current
+            let changed = false
+            const services = current.services.map((row) => {
+              const client = clientById.get(row.clientId)
+              if (!client || row.clientName === client.name && row.clientRecordId === client.recordId) return row
+              changed = true
+              return { ...row, clientRecordId: client.recordId, clientName: client.name }
+            })
+            return changed ? { ...current, services } : current
+          })
+        }).catch(() => {})
+      }
+    }
+    if (detail?.calls?.length) void prefetchHelplineDetailRecords(detail.calls.slice(0, 12))
+    if (canOpenClientRecords && detail?.calls?.length) {
+      const clients = [...new Set(detail.calls.map((row) => row.clientId).filter(Boolean))].map((id) => ({ id }))
+      void prefetchClientProfileDetailRecords(clients)
+    }
+    return () => controller.abort()
+  }, [canOpenClientRecords, detail])
 
   const categories = useMemo(() => {
     const map = new Map<string, number>(); for (const row of metrics?.services || []) map.set(row.category, (map.get(row.category) || 0) + row.minutes / 60)

@@ -2,6 +2,7 @@ import { getClient } from '@microsoft/power-apps/data'
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo'
 import { ensureAuthToken, getAuthToken } from './auth'
 import { excludeArchived } from './archive'
+import { invalidateCachedImpactRecord, loadCachedImpactRecord, prefetchImpactRecords } from './impactRecordCache'
 
 export const CLIENT_PROFILE_TABLE_ALIAS = 'cmps_clientprofiles'
 export const CLIENT_PROFILE_PRIMARY_ID_FIELD = 'cmps_clientprofileid'
@@ -1204,12 +1205,14 @@ export async function updateClientProfileResponse(recordId: string, payload: Cli
   try {
     // Prefer direct Dataverse Web API first, matching the inventory/task pattern.
     await updateLocal(recordId, normalizedPayload)
+    invalidateCachedImpactRecord(`client-profile:${normalizeGuidValue(recordId).toLocaleLowerCase()}`)
     return
   } catch {
     // fall back to runtime connector
   }
 
   await updateRuntime(recordId, normalizedPayload)
+  invalidateCachedImpactRecord(`client-profile:${normalizeGuidValue(recordId).toLocaleLowerCase()}`)
 }
 
 const CLIENT_PROFILE_SEARCH_MAX_RESULTS = 5000
@@ -1636,7 +1639,7 @@ async function loadClientProfileDetailRuntime(rowId: string, recordIdHint = ''):
   throw new Error(`No Client Profile record found for Record ID ${cleanRecordId || '(blank)'}.`)
 }
 
-export async function loadClientProfileDetailRecord(rowId: string, recordIdHint = ''): Promise<ClientProfileDetailRecord> {
+async function loadClientProfileDetailRecordUncached(rowId: string, recordIdHint = ''): Promise<ClientProfileDetailRecord> {
   const cleanId = normalizeGuidValue(rowId)
   const cleanRecordId = String(recordIdHint || '').trim()
   if (!cleanId && !cleanRecordId) throw new Error('Missing client profile row id and record id for detail load.')
@@ -1646,5 +1649,17 @@ export async function loadClientProfileDetailRecord(rowId: string, recordIdHint 
   } catch {
     return loadClientProfileDetailRuntime(cleanId, cleanRecordId)
   }
+}
+
+function clientProfileDetailCacheKey(rowId: string, recordIdHint = '') {
+  return `client-profile:${normalizeGuidValue(rowId).toLocaleLowerCase() || String(recordIdHint || '').trim().toLocaleLowerCase()}`
+}
+
+export function loadClientProfileDetailRecord(rowId: string, recordIdHint = ''): Promise<ClientProfileDetailRecord> {
+  return loadCachedImpactRecord(clientProfileDetailCacheKey(rowId, recordIdHint), () => loadClientProfileDetailRecordUncached(rowId, recordIdHint))
+}
+
+export function prefetchClientProfileDetailRecords(records: Array<{ id: string; recordId?: string }>) {
+  return prefetchImpactRecords(records.slice(0, 12), (record) => loadClientProfileDetailRecord(record.id, record.recordId || ''))
 }
 

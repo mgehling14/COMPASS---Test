@@ -5,6 +5,7 @@ import { IS_WAVE2_SANDBOX } from './services/wave2Boundary'
 import { openWave2Preview } from './services/wave2Navigation'
 import ClientReportExclusionControl from './services/reporting/ClientReportExclusionControl'
 import ImpactManagementPanel from './services/ImpactManagementPanel'
+import { prefetchStaffImpact } from './services/impactMetrics'
 import type { ImpactHelplineRecord, ImpactServiceRecord } from './services/impactMath'
 import type { ActiveRosterRow } from './services/activeClientRoster'
 import { canViewReportLibrary } from './services/reportAccess'
@@ -3461,6 +3462,14 @@ useEffect(() => {
     window.addEventListener('compass:authChanged', refreshUser)
     return () => window.removeEventListener('compass:authChanged', refreshUser)
   }, [])
+
+  useEffect(() => {
+    if (!canViewReports || isUserPreview) return
+    const staffName = String(user.name || user.email || '').trim()
+    if (!staffName) return
+    // Start after the app shell mounts; this request never blocks navigation or first paint.
+    void prefetchStaffImpact(staffName).catch(() => {})
+  }, [canViewReports, isUserPreview, user.name, user.email])
 
   useEffect(() => {
     if (!activeFormSession) {
@@ -10968,6 +10977,7 @@ useEffect(() => {
                   onOpenService={openImpactServiceRecord}
                   onOpenHelpline={openImpactHelplineRecord}
                   onOpenClient={openImpactClientRecord}
+                  canOpenClientRecords={canAccessClientFormAction('Client Profile', 'view')}
                   onOpenRosterClient={openRosterClientRecord}
                   onOpenRosterProgramEnrollment={openRosterProgramRecord}
                   onOpenRosterService={openRosterServiceRecord}
