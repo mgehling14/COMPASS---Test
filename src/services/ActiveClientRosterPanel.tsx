@@ -4,6 +4,8 @@ import SortableRecordTable from './SortableRecordTable'
 
 type Props = {
   authorizedPrograms: string[]
+  programsLoading: boolean
+  programsError: string
   onOpenClient: (row: ActiveRosterRow) => boolean
   onOpenProgramEnrollment: (row: ActiveRosterRow) => boolean
   onOpenService: (row: ActiveRosterRow) => boolean
@@ -17,7 +19,7 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat(undefined, { month: 'numeric', day: 'numeric', year: 'numeric' }).format(new Date(year, month - 1, day))
 }
 
-export default function ActiveClientRoster({ authorizedPrograms, onOpenClient, onOpenProgramEnrollment, onOpenService, onOpenBedEnrollment }: Props) {
+export default function ActiveClientRoster({ authorizedPrograms, programsLoading, programsError, onOpenClient, onOpenProgramEnrollment, onOpenService, onOpenBedEnrollment }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [selectedProgram, setSelectedProgram] = useState('all')
   const [rows, setRows] = useState<ActiveRosterRow[]>([])
@@ -31,14 +33,14 @@ export default function ActiveClientRoster({ authorizedPrograms, onOpenClient, o
   const bottomScrollRef = useRef<HTMLDivElement>(null)
   const scopeKey = [...new Set(authorizedPrograms)].sort().join('|')
   useEffect(() => {
-    if (!expanded || !scopeKey) return
+    if (!expanded || programsLoading || programsError || !scopeKey) return
     const controller = new AbortController()
     setLoading(true); setError(''); setLoaded(false)
     void loadActiveClientRoster(scopeKey.split('|'), controller.signal).then((result) => setRows(result)).catch((reason) => {
       if (!controller.signal.aborted) { setRows([]); setError(String((reason as Error)?.message || reason)) }
     }).finally(() => { if (!controller.signal.aborted) { setLoading(false); setLoaded(true) } })
     return () => controller.abort()
-  }, [expanded, scopeKey])
+  }, [expanded, scopeKey, programsLoading, programsError])
 
   const programs = useMemo(() => [...new Set([...authorizedPrograms, ...rows.map((row) => row.program)].filter(Boolean))].sort((a, b) => a.localeCompare(b)), [authorizedPrograms, rows])
   const visibleRows = useMemo(() => selectedProgram === 'all' ? rows : rows.filter((row) => row.program.toLocaleLowerCase() === selectedProgram.toLocaleLowerCase()), [rows, selectedProgram])
@@ -73,7 +75,7 @@ export default function ActiveClientRoster({ authorizedPrograms, onOpenClient, o
         <p className="hint">Current active enrollments in programs available to your role. This roster is independent of the My Impact cadence.</p>
         <label className="impact-roster-program-filter"><span>Program</span><select value={selectedProgram} onChange={(event) => setSelectedProgram(event.target.value)} disabled={!programs.length}><option value="all">All programs available to your role</option>{programs.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
       </div>
-      {!authorizedPrograms.length ? <p className="hint" role="status">No program roster access is assigned to your current role.</p> : null}
+      {programsLoading ? <p className="hint" role="status">Loading your program access…</p> : programsError ? <p className="error" role="alert">Program access could not be loaded. {programsError}</p> : !authorizedPrograms.length ? <p className="hint" role="status">No program roster access is assigned to your current role.</p> : null}
       {loading ? <p className="hint" role="status">Loading active client roster…</p> : null}
       {error ? <p className="error" role="alert">The active client roster could not be loaded. {error}</p> : null}
       {actionError ? <p className="error" role="alert">{actionError}</p> : null}

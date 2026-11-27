@@ -2002,7 +2002,7 @@ const HUB_DEFINITIONS: HubDefinition[] = [
     displayTitle: 'REACH SV',
     audience: 'Staff and Supervisor',
     summary: 'Shared REACH SV hub for both staff and supervisors to manage current work and handoffs.',
-    roleMatchers: ['reach center'],
+    roleMatchers: ['reach center', 'reach sv'],
     sections: [
       {
         title: 'Today',
@@ -2046,8 +2046,8 @@ function hubMatchesRole(hub: HubDefinition, roleName: string): boolean {
   if (!candidate) return false
   return hub.roleMatchers.some((matcher) => {
     const normalizedMatcher = roleKey(matcher)
-    // REACH roles must match the complete program name, not a partial
-    // "REACH"/"Center" name or an unrelated role containing "SV".
+    // REACH roles must start with a complete recognized program name; a
+    // partial "REACH"/"Center" match or unrelated role containing "SV" is not access.
     if (hub.id === 'sv') return candidate === normalizedMatcher || candidate.startsWith(`${normalizedMatcher} `)
     return candidate === normalizedMatcher || candidate.includes(normalizedMatcher) || normalizedMatcher.includes(candidate)
   })
@@ -2338,7 +2338,7 @@ function AppWorkspace({ previewSession, onStartPreview, previewBusy, initialPrev
   const [importStatus, setImportStatus] = useState('')
   const [importError, setImportError] = useState('')
   const [roleProfiles, setRoleProfiles] = useState<RolePermissionProfile[]>(previewSession?.profiles || [])
-  const [roleProfilesLoading, setRoleProfilesLoading] = useState(false)
+  const [roleProfilesLoading, setRoleProfilesLoading] = useState(!previewSession)
   const [roleProfilesError, setRoleProfilesError] = useState('')
   const [staffDirectoryEntries, setStaffDirectoryEntries] = useState<StaffDirectoryEntry[]>([])
   const [roleEdits, setRoleEdits] = useState<RoleEditRow[]>([])
@@ -3564,14 +3564,27 @@ useEffect(() => {
 
     const run = async () => {
       setRoleProfilesLoading(true)
+      setRoleProfiles([])
       setRoleProfilesError('')
       setAdminError('')
+      let profiles: RolePermissionProfile[]
       try {
-        const profiles = previewSession?.profiles || await loadRolePermissionsForUser(user)
-        const pulledRows = await loadRoleRowsForAdmin()
-        const staffEntries = await loadStaffDirectoryEntries()
+        profiles = previewSession?.profiles || await loadRolePermissionsForUser(user)
+      } catch (err) {
         if (!disposed) {
-          setRoleProfiles(profiles)
+          setRoleProfiles([])
+          setRoleProfilesError(String((err as Error)?.message || err))
+          setRoleProfilesLoading(false)
+        }
+        return
+      }
+      if (disposed) return
+      setRoleProfiles(profiles)
+      setRoleProfilesLoading(false)
+
+      try {
+        const [pulledRows, staffEntries] = await Promise.all([loadRoleRowsForAdmin(), loadStaffDirectoryEntries()])
+        if (!disposed) {
           setStaffDirectoryEntries(staffEntries)
           setRoleEdits(pulledRows.map((row) => ({
             originalRoleName: row.roleName,
@@ -3584,17 +3597,11 @@ useEffect(() => {
         }
       } catch (err) {
         if (!disposed) {
-          setRoleProfiles([])
           setStaffDirectoryEntries([])
           setRoleEdits([])
           setFormPicklistEdits([])
           const message = String((err as Error)?.message || err)
-          setRoleProfilesError(message)
           setAdminError(message)
-        }
-      } finally {
-        if (!disposed) {
-          setRoleProfilesLoading(false)
         }
       }
     }
@@ -10955,6 +10962,8 @@ useEffect(() => {
               <>
                 <ImpactManagementPanel
                   staffName={String(user.name || user.email || '').trim()}
+                  programsLoading={roleProfilesLoading}
+                  programsError={roleProfilesError}
                   authorizedPrograms={impactAuthorizedPrograms}
                   onOpenService={openImpactServiceRecord}
                   onOpenHelpline={openImpactHelplineRecord}

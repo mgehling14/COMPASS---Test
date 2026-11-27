@@ -71,6 +71,12 @@ test('Active Client Roster is standalone, role-scoped, and independent of cadenc
   const panel = readFileSync(new URL('./ActiveClientRosterPanel.tsx', import.meta.url), 'utf8')
   assert.match(app, /impactAuthorizedPrograms = useMemo/)
   assert.match(app, /authorizedPrograms=\{impactAuthorizedPrograms\}/)
+  assert.match(app, /roleMatchers: \['reach center', 'reach sv'\]/)
+  const roleLoadStart = app.indexOf('setRoleProfilesLoading(true)')
+  const roleLoadSection = app.slice(roleLoadStart, roleLoadStart + 1800)
+  assert.ok(roleLoadSection.indexOf('setRoleProfiles(profiles)') < roleLoadSection.indexOf('loadRoleRowsForAdmin()'), 'program permissions must be published before the slower admin and staff lookups')
+  assert.match(panel, /programsLoading \? <p[^>]*>Loading your program access/)
+  assert.match(panel, /programsError \? <p className="error" role="alert">Program access could not be loaded/)
   assert.match(roster, /cmps_serviceenddate eq null/)
   assert.match(roster, /\$orderby': 'cmps_dateofservice desc,cmps_recordid desc'/)
   assert.match(roster, /enrollmentIdsInChunk\.size/)
@@ -99,6 +105,17 @@ test('Active Client Roster is standalone, role-scoped, and independent of cadenc
   assert.doesNotMatch(panel, /main\.aspx|target="_blank"/)
   const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
   assert.match(css, /\.impact-roster-table \{[^}]*font-size: \.78rem/s)
+})
+
+test('My Impact shows aggregates before resolving client display names', () => {
+  const panel = readFileSync(new URL('./ImpactManagementPanel.tsx', import.meta.url), 'utf8')
+  const service = readFileSync(new URL('./impactMetrics.ts', import.meta.url), 'utf8')
+  assert.ok(panel.indexOf('setMetrics(result)') < panel.indexOf('loadImpactEnrollmentDetails(result.services'), 'aggregate metrics must render before client enrollment lookups')
+  assert.ok(panel.indexOf('setLoading(false)') < panel.indexOf('loadImpactEnrollmentDetails(result.services'), 'the blocking loading state must end before client enrollment lookups')
+  assert.match(service, /export function loadImpactEnrollmentDetails\(/)
+  assert.match(service, /export function loadImpactClientDetails\(/)
+  assert.match(service, /clientRecordId: '', clientName: ''/)
+  assert.match(service, /clientCountReady: false/)
 })
 
 test('Roster date columns sort oldest to newest with the shared folder sort rules', () => {

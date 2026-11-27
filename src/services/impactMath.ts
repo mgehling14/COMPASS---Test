@@ -4,7 +4,7 @@ export type ImpactServiceRecord = {
   enrollmentId: string; clientId: string; clientRecordId: string; clientName: string; program: string
 }
 export type ImpactHelplineRecord = { id: string; recordId: string; date: string; contactType: string; program: string; clientId: string }
-export type ImpactMetrics = { services: ImpactServiceRecord[]; calls: ImpactHelplineRecord[]; totalHours: number; clientsServed: number }
+export type ImpactMetrics = { services: ImpactServiceRecord[]; calls: ImpactHelplineRecord[]; totalHours: number; clientsServed: number; clientCountReady: boolean }
 
 function dateKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
 function startOfWeek(date: Date) { const result = new Date(date.getFullYear(), date.getMonth(), date.getDate()); result.setDate(result.getDate() - ((result.getDay() + 6) % 7)); return result }
@@ -21,5 +21,5 @@ export function impactPeriodRange(period: ImpactPeriod, now = new Date()) {
 export function summarizeImpact(services: ImpactServiceRecord[], calls: ImpactHelplineRecord[]): ImpactMetrics {
   const uniqueServices = [...new Map(services.map((row) => [row.recordId || row.id, row])).values()]
   const uniqueCalls = [...new Map(calls.map((row) => [row.recordId || row.id, row])).values()]
-  return { services: uniqueServices, calls: uniqueCalls, totalHours: uniqueServices.reduce((sum, row) => sum + Math.max(0, Number(row.minutes) || 0) / 60, 0), clientsServed: new Set(uniqueServices.map((row) => row.clientId).filter(Boolean)).size }
+  return { services: uniqueServices, calls: uniqueCalls, totalHours: uniqueServices.reduce((sum, row) => sum + Math.max(0, Number(row.minutes) || 0) / 60, 0), clientsServed: new Set(uniqueServices.map((row) => row.clientId).filter(Boolean)).size, clientCountReady: true }
 }

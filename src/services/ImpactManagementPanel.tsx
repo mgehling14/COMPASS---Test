@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { loadStaffImpact } from './impactMetrics'
+import { loadImpactClientDetails, loadImpactEnrollmentDetails, loadStaffImpact } from './impactMetrics'
 import type { ImpactHelplineRecord, ImpactMetrics, ImpactPeriod, ImpactServiceRecord } from './impactMath'
 import ActiveClientRoster from './ActiveClientRosterPanel'
 import type { ActiveRosterRow } from './activeClientRoster'
@@ -7,6 +7,8 @@ import type { ActiveRosterRow } from './activeClientRoster'
 type DetailSelection = { title: string; services?: ImpactServiceRecord[]; calls?: ImpactHelplineRecord[] }
 type Props = {
   staffName: string
+  programsLoading: boolean
+  programsError: string
   onOpenService: (record: ImpactServiceRecord) => boolean
   onOpenHelpline: (record: ImpactHelplineRecord) => boolean
   onOpenClient: (clientId: string, recordId: string) => boolean
@@ -49,7 +51,7 @@ function ImpactPie({ title, slices, total, valueLabel, onPick }: { title: string
   </section>
 }
 
-export default function ImpactManagementPanel({ staffName, onOpenService, onOpenHelpline, onOpenClient, authorizedPrograms, onOpenRosterClient, onOpenRosterProgramEnrollment, onOpenRosterService, onOpenRosterBedEnrollment }: Props) {
+export default function ImpactManagementPanel({ staffName, programsLoading, programsError, onOpenService, onOpenHelpline, onOpenClient, authorizedPrograms, onOpenRosterClient, onOpenRosterProgramEnrollment, onOpenRosterService, onOpenRosterBedEnrollment }: Props) {
   const [period, setPeriod] = useState<ImpactPeriod>('month')
   const [metrics, setMetrics] = useState<ImpactMetrics | null>(null)
   const [loading, setLoading] = useState(true)
@@ -57,7 +59,29 @@ export default function ImpactManagementPanel({ staffName, onOpenService, onOpen
   const [detail, setDetail] = useState<DetailSelection | null>(null)
   useEffect(() => {
     const controller = new AbortController(); setLoading(true); setError('')
-    void loadStaffImpact(staffName, period, controller.signal).then(setMetrics).catch((reason) => { if (!controller.signal.aborted) { setMetrics(null); setError(String((reason as Error)?.message || reason)) } }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    void loadStaffImpact(staffName, period, controller.signal).then((result) => {
+      if (controller.signal.aborted) return
+      setMetrics(result)
+      setLoading(false)
+      void loadImpactEnrollmentDetails(result.services, controller.signal).then((enrollments) => {
+        if (controller.signal.aborted) return
+        const enrollmentById = new Map(enrollments.map((enrollment) => [enrollment.id, enrollment]))
+        const linkedServices = result.services.map((row) => {
+          const enrollment = enrollmentById.get(row.enrollmentId)
+          return enrollment ? { ...row, clientId: enrollment.clientId, program: enrollment.program } : row
+        })
+        const clientsServed = new Set(linkedServices.map((row) => row.clientId).filter(Boolean)).size
+        setMetrics((current) => current ? { ...current, services: linkedServices, clientsServed, clientCountReady: true } : current)
+        return loadImpactClientDetails(linkedServices, controller.signal).then((clients) => {
+          if (controller.signal.aborted || !clients.length) return
+          const clientById = new Map(clients.map((client) => [client.id, client]))
+          setMetrics((current) => current ? { ...current, services: current.services.map((row) => {
+            const client = clientById.get(row.clientId)
+            return client ? { ...row, clientRecordId: client.recordId, clientName: client.name } : row
+          }) } : current)
+        })
+      }).catch(() => {})
+    }).catch((reason) => { if (!controller.signal.aborted) { setMetrics(null); setError(String((reason as Error)?.message || reason)); setLoading(false) } })
     return () => controller.abort()
   }, [staffName, period])
 
@@ -81,7 +105,7 @@ export default function ImpactManagementPanel({ staffName, onOpenService, onOpen
         <div className="impact-kpis">
           <button type="button" className="panel impact-kpi" onClick={() => setDetail({ title: 'Services · All service hours', services: metrics?.services || [] })}><span>Total Service Hours</span><strong>{money(metrics?.totalHours || 0)}</strong><small>Click to see contributing service records</small></button>
           <button type="button" className="panel impact-kpi" onClick={() => setDetail({ title: 'Helpline · Calls', calls: metrics?.calls || [] })}><span>Number of Calls</span><strong>{(metrics?.calls.length || 0).toLocaleString()}</strong><small>Click to see helpline records</small></button>
-          <button type="button" className="panel impact-kpi" onClick={() => setDetail({ title: 'Clients Served', services: [...new Map<string, ImpactServiceRecord>((metrics?.services || []).filter((row) => row.clientId).map((row) => [row.clientId, row] as const)).values()] })}><span>Number of Clients Served</span><strong>{(metrics?.clientsServed || 0).toLocaleString()}</strong><small>Distinct clients with a service record</small></button>
+          <button type="button" className="panel impact-kpi" disabled={!metrics?.clientCountReady} onClick={() => setDetail({ title: 'Clients Served', services: [...new Map<string, ImpactServiceRecord>((metrics?.services || []).filter((row) => row.clientId).map((row) => [row.clientId, row] as const)).values()] })}><span>Number of Clients Served</span><strong>{metrics?.clientCountReady ? (metrics.clientsServed || 0).toLocaleString() : 'Loading…'}</strong><small>{metrics?.clientCountReady ? 'Distinct clients with a service record' : 'Resolving client enrollments'}</small></button>
         </div>
         <div className="impact-charts">
           <ImpactPie title="Service Hours by Service Category" slices={categories} total={metrics?.totalHours || 0} valueLabel={(value) => `${money(value)}h`} onPick={pickCategory} />
@@ -90,7 +114,7 @@ export default function ImpactManagementPanel({ staffName, onOpenService, onOpen
         <p className="impact-data-note">Counts use unique service and helpline record IDs. Service hours are calculated from recorded service minutes; clients served are distinct client profiles linked to your services.</p>
       </>}
     </section>
-    <ActiveClientRoster authorizedPrograms={authorizedPrograms} onOpenClient={onOpenRosterClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={onOpenRosterService} onOpenBedEnrollment={onOpenRosterBedEnrollment} />
+    <ActiveClientRoster authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenRosterClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={onOpenRosterService} onOpenBedEnrollment={onOpenRosterBedEnrollment} />
     {detail ? <div className="impact-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null) }}><section className="panel impact-dialog" role="dialog" aria-modal="true" aria-labelledby="impact-dialog-title"><header className="impact-dialog-header"><div><p className="eyebrow">My Impact detail</p><h2 id="impact-dialog-title">{detail.title}</h2><p className="hint">{detail.services?.length ?? detail.calls?.length ?? 0} record(s) contribute to this selection.</p></div><button type="button" className="secondary" onClick={() => setDetail(null)}>Close</button></header>
       <div className="impact-detail-list">{detail.services ? detail.services.length ? detail.services.map((row) => <article className="impact-detail-row" key={row.id}><div className="impact-detail-primary"><strong>{row.recordId || 'Service record'}</strong><span>{row.date || 'Date not recorded'} · {row.category} · {row.service}</span><small>{row.clientName || 'Client'}{row.clientRecordId ? ` · ${row.clientRecordId}` : ''}{row.program ? ` · ${row.program}` : ''}</small></div><span className="impact-detail-hours">{money(row.minutes / 60)}h</span><button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenService(row)) setDetail(null) }}>Open Service</button>{row.clientId ? <button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenClient(row.clientId, row.clientRecordId)) setDetail(null) }}>Open Client</button> : null}</article>) : <p className="hint">No service records in this selection.</p> : detail.calls?.length ? detail.calls.map((row) => <article className="impact-detail-row" key={row.id}><div className="impact-detail-primary"><strong>{row.recordId || 'Helpline record'}</strong><span>{row.date || 'Date not recorded'} · {row.contactType}{row.program ? ` · ${row.program}` : ''}</span></div>{row.clientId ? <button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenClient(row.clientId, '')) setDetail(null) }}>Open Client</button> : null}<button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenHelpline(row)) setDetail(null) }}>Open Helpline</button></article>) : <p className="hint">No call records in this period.</p>}</div>
     </section></div> : null}
