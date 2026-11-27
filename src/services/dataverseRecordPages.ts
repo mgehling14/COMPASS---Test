@@ -1,6 +1,7 @@
 import { parseRuntimeDataverseContinuation, continuationPageKey } from './dataverseContinuation'
 
 type PageRequest = (parameters: Record<string, unknown>, url: string) => Promise<unknown>
+type StopAfterPage = (records: Array<Record<string, unknown>>) => boolean
 
 // Keep reads scoped to their original lookup filter on every page. Never fall
 // back to the first few hundred rows of a large, unrelated table.
@@ -10,6 +11,7 @@ export async function readDataverseRecordPages(
   query: Record<string, unknown>,
   runtime: boolean,
   request: PageRequest,
+  stopAfterPage?: StopAfterPage,
 ): Promise<Array<Record<string, unknown>>> {
   const records: Array<Record<string, unknown>> = []
   const seen = new Set<string>()
@@ -36,6 +38,7 @@ export async function readDataverseRecordPages(
       seen.add(key)
     }
     records.push(...rows)
+    if (stopAfterPage?.(records)) break
   } while (nextLink)
   return records
 }

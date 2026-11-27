@@ -3,6 +3,7 @@ import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo
 import { ensureAuthToken, getAuthToken } from './auth'
 import { excludeArchived } from './archive'
 import { readDataverseRecordPages } from './dataverseRecordPages'
+import { readCachedImpact } from './impactLoadCache'
 import { impactPeriodRange, summarizeImpact, type ImpactHelplineRecord, type ImpactMetrics, type ImpactPeriod, type ImpactServiceRecord } from './impactMath'
 export { impactPeriodRange, summarizeImpact } from './impactMath'
 export type { ImpactPeriod, ImpactMetrics, ImpactServiceRecord, ImpactHelplineRecord } from './impactMath'
@@ -12,6 +13,7 @@ const HELPLINE_TABLE = 'cmps_helplines'
 const ENROLLMENT_TABLE = 'cmps_programenrollment1s'
 const CLIENT_TABLE = 'cmps_clientprofiles'
 const client = getClient(dataSourcesInfo as any)
+const impactCache = new Map<string, { value: ImpactMetrics; expiresAt: number }>()
 const organization = () => String(import.meta.env.VITE_DATAVERSE_ORG_URL || 'https://org1f466e4e.crm.dynamics.com').trim().replace(/\/+$/, '')
 const isLocal = () => typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname)
 const cleanId = (value: unknown) => String(value || '').replace(/[{}]/g, '').trim().toLowerCase()
@@ -42,7 +44,7 @@ async function readRows(table: string, query: Record<string, unknown>, signal: A
 function chunks<T>(values: T[], size = 30) { const result: T[][] = []; for (let i = 0; i < values.length; i += size) result.push(values.slice(i, i + size)); return result }
 function idsFilter(field: string, ids: string[]) { return ids.map((id) => `${field} eq ${id}`).join(' or ') }
 
-export async function loadStaffImpact(staffName: string, period: ImpactPeriod, signal: AbortSignal): Promise<ImpactMetrics> {
+async function loadStaffImpactUncached(staffName: string, period: ImpactPeriod, signal: AbortSignal): Promise<ImpactMetrics> {
   const staff = staffName.trim()
   if (!staff) throw new Error('Your COMPASS display name is not available, so My Impact cannot match records created by you.')
   const { from, toExclusive } = impactPeriodRange(period)
@@ -65,4 +67,9 @@ export async function loadStaffImpact(staffName: string, period: ImpactPeriod, s
   }).filter((row) => row.id)
   const calls = helplineRows.filter((row) => String(row.cmps_createdby || '').trim().toLocaleLowerCase() === staff.toLocaleLowerCase() && Number(row.cmps_isarchived) !== 125570000).map((row): ImpactHelplineRecord => ({ id: cleanId(row.cmps_helplineid), recordId: String(row.cmps_recordid || '').trim(), date: String(row.cmps_dateofcontact || '').slice(0, 10), contactType: getLabel(row, 'cmps_contacttype') || 'Helpline call', program: getLabel(row, 'cmps_program'), clientId: cleanId(row._cmps_cpid_value) })).filter((row) => row.id)
   return summarizeImpact(services, calls)
+}
+
+export function loadStaffImpact(staffName: string, period: ImpactPeriod, signal: AbortSignal): Promise<ImpactMetrics> {
+  const key = `${staffName.trim().toLocaleLowerCase()}|${period}`
+  return readCachedImpact(impactCache, key, signal, () => loadStaffImpactUncached(staffName, period, signal))
 }

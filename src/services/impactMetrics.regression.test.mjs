@@ -3,6 +3,22 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { impactPeriodRange, summarizeImpact } from './impactMath.ts'
 import { compareRecordValues, sortRecordRows } from './recordSorting.ts'
+import { readCachedImpact } from './impactLoadCache.ts'
+
+test('Impact loads reuse fresh results and refresh expired cache entries', async () => {
+  const cache = new Map()
+  const controller = new AbortController()
+  let now = 1_000, reads = 0
+  const load = () => readCachedImpact(cache, 'staff|month', controller.signal, async () => ({ read: ++reads }), () => now, 30_000)
+  assert.deepEqual(await load(), { read: 1 })
+  assert.deepEqual(await load(), { read: 1 })
+  assert.equal(reads, 1)
+  now += 30_001
+  assert.deepEqual(await load(), { read: 2 })
+  assert.equal(reads, 2)
+  controller.abort()
+  await assert.rejects(load(), { name: 'AbortError' })
+})
 
 test('My Impact reporting periods use calendar week/month/quarter and October fiscal-year boundaries', () => {
   const now = new Date(2026, 10, 19, 12)
@@ -56,6 +72,11 @@ test('Active Client Roster is standalone, role-scoped, and independent of cadenc
   assert.match(app, /impactAuthorizedPrograms = useMemo/)
   assert.match(app, /authorizedPrograms=\{impactAuthorizedPrograms\}/)
   assert.match(roster, /cmps_serviceenddate eq null/)
+  assert.match(roster, /\$orderby': 'cmps_dateofservice desc,cmps_recordid desc'/)
+  assert.match(roster, /enrollmentIdsInChunk\.size/)
+  assert.match(roster, /readCachedImpact\(rosterCache/)
+  const pageReader = readFileSync(new URL('./dataverseRecordPages.ts', import.meta.url), 'utf8')
+  assert.match(pageReader, /if \(stopAfterPage\?\.\(records\)\) break/)
   assert.match(roster, /cmps_program eq \$\{value\}/)
   assert.match(panel, /<summary>Active Client Roster<\/summary>/)
   assert.match(panel, /impact-roster-horizontal-scroll-top/)

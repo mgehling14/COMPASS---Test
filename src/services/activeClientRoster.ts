@@ -3,6 +3,7 @@ import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo
 import { ensureAuthToken, getAuthToken } from './auth'
 import { excludeArchived } from './archive'
 import { readDataverseRecordPages } from './dataverseRecordPages'
+import { readCachedImpact } from './impactLoadCache'
 import { PROGRAM_ENROLLMENT_FIELDS } from './programEnrollment'
 import { SERVICE_CATEGORY_OPTIONS, SERVICE_OPTIONS } from './services'
 
@@ -21,6 +22,7 @@ const BED_DEFINITIONS = 'cmps_bedses'
 const OPTION_BASE = 125570000
 const PROGRAM_OPTIONS = PROGRAM_ENROLLMENT_FIELDS.find((field) => field.field === 'cmps_program')?.options || []
 const client = getClient(dataSourcesInfo as any)
+const rosterCache = new Map<string, { value: ActiveRosterRow[]; expiresAt: number }>()
 const organization = () => String(import.meta.env.VITE_DATAVERSE_ORG_URL || 'https://org1f466e4e.crm.dynamics.com').trim().replace(/\/+$/, '')
 const isLocal = () => typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname)
 const cleanId = (value: unknown) => String(value || '').replace(/[{}]/g, '').trim().toLowerCase()
@@ -45,7 +47,7 @@ async function mapLimit<T, R>(items: T[], limit: number, action: (item: T) => Pr
   return result
 }
 
-async function readRows(table: string, query: Record<string, unknown>, signal: AbortSignal) {
+async function readRows(table: string, query: Record<string, unknown>, signal: AbortSignal, stopAfterPage?: (rows: Array<Record<string, unknown>>) => boolean) {
   const org = organization(), runtime = !isLocal(), token = runtime ? getAuthToken() : await ensureAuthToken()
   if (!runtime && !token) throw new Error('Dataverse sign-in is required to load the Active Client Roster.')
   const rows = await readDataverseRecordPages(org, table, query, runtime, async (parameters, nextUrl) => {
@@ -61,7 +63,7 @@ async function readRows(table: string, query: Record<string, unknown>, signal: A
     const response = await fetch(url.href, { signal, credentials: 'include', headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, Prefer: 'odata.maxpagesize=1000,odata.include-annotations="OData.Community.Display.V1.FormattedValue"', 'OData-Version': '4.0', 'OData-MaxVersion': '4.0' } })
     if (!response.ok) throw new Error(`${table}: ${await response.text()}`)
     return response.json()
-  })
+  }, stopAfterPage)
   signal.throwIfAborted()
   return rows
 }
@@ -82,7 +84,7 @@ function mappedBedNumber(value: unknown, row: Record<string, any>, bedsById: Map
   return isGuid(cleanId(raw)) ? bedsById.get(cleanId(raw)) || raw : raw
 }
 
-export async function loadActiveClientRoster(authorizedPrograms: string[], signal: AbortSignal): Promise<ActiveRosterRow[]> {
+async function loadActiveClientRosterUncached(authorizedPrograms: string[], signal: AbortSignal): Promise<ActiveRosterRow[]> {
   const permittedPrograms = [...new Set(authorizedPrograms.map(text).filter((program) => PROGRAM_OPTIONS.some((option) => option.toLocaleLowerCase() === program.toLocaleLowerCase())))]
   if (!permittedPrograms.length) return []
   const programValues = permittedPrograms.map((program) => String(OPTION_BASE + PROGRAM_OPTIONS.findIndex((option) => option.toLocaleLowerCase() === program.toLocaleLowerCase())))
@@ -97,7 +99,11 @@ export async function loadActiveClientRoster(authorizedPrograms: string[], signa
   const enrollmentIds = [...new Set(enrollments.map((row) => cleanId(row.cmps_programenrollment1id)).filter(Boolean))]
   const [clientPages, servicePages, bedPages] = await Promise.all([
     mapLimit(chunk(clientIds), 4, (ids) => readRows(CLIENTS, { '$select': 'cmps_clientprofileid,cmps_recordid,cmps_name,cmps_middlename,cmps_lastname,cmps_dateofbirth', '$filter': excludeArchived(idsFilter('cmps_clientprofileid', ids)) }, signal)),
-    mapLimit(chunk(enrollmentIds), 4, (ids) => readRows(SERVICES, { '$select': 'cmps_servicesid,cmps_recordid,cmps_dateofservice,cmps_servicecategory,cmps_service,_cmps_programenrollment_value,cmps_isarchived', '$filter': excludeArchived(idsFilter('_cmps_programenrollment_value', ids)), '$orderby': 'cmps_dateofservice desc' }, signal)),
+    mapLimit(chunk(enrollmentIds), 4, (ids) => {
+      const enrollmentIdsInChunk = new Set(ids.map(cleanId))
+      return readRows(SERVICES, { '$select': 'cmps_servicesid,cmps_recordid,cmps_dateofservice,cmps_servicecategory,cmps_service,_cmps_programenrollment_value,cmps_isarchived', '$filter': excludeArchived(idsFilter('_cmps_programenrollment_value', ids)), '$orderby': 'cmps_dateofservice desc,cmps_recordid desc' }, signal,
+        (rows) => new Set(rows.map((row) => cleanId(row._cmps_programenrollment_value)).filter((id) => enrollmentIdsInChunk.has(id))).size === enrollmentIdsInChunk.size)
+    }),
     mapLimit(chunk(enrollmentIds), 4, async (ids) => {
       const base = 'cmps_bedenrollmentid,cmps_recordid,cmps_checkindate,cmps_checkoutdate,_cmps_programenrollment_value,cmps_isarchived'
       const filter = excludeArchived(idsFilter('_cmps_programenrollment_value', ids))
@@ -136,4 +142,9 @@ export async function loadActiveClientRoster(authorizedPrograms: string[], signa
       bedEnrollmentId: cleanId(bed?.cmps_bedenrollmentid), bedEnrollmentRecordId: text(bed?.cmps_recordid), checkInDate: dateValue(bed?.cmps_checkindate), checkOutDate: dateValue(bed?.cmps_checkoutdate), bedNumber: mappedBedNumber(bed?.cmps_bedid, bed || {}, bedsById),
     }]
   }).sort((a, b) => a.program.localeCompare(b.program) || a.clientName.localeCompare(b.clientName) || a.clientRecordId.localeCompare(b.clientRecordId))
+}
+
+export function loadActiveClientRoster(authorizedPrograms: string[], signal: AbortSignal): Promise<ActiveRosterRow[]> {
+  const key = [...new Set(authorizedPrograms.map((program) => text(program).toLocaleLowerCase()).filter(Boolean))].sort().join('|')
+  return readCachedImpact(rosterCache, key, signal, () => loadActiveClientRosterUncached(authorizedPrograms, signal))
 }
