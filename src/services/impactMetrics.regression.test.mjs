@@ -72,6 +72,9 @@ test('Active Client Roster is standalone, role-scoped, and independent of cadenc
   assert.match(app, /impactAuthorizedPrograms = useMemo/)
   assert.match(app, /authorizedPrograms=\{impactAuthorizedPrograms\}/)
   assert.match(app, /roleMatchers: \['reach center', 'reach sv'\]/)
+  const rolePermissions = readFileSync(new URL('./rolePermissions.ts', import.meta.url), 'utf8')
+  assert.match(rolePermissions, /DEFAULT_ORG_URL = 'https:\/\/org1f466e4e\.crm\.dynamics\.com'/)
+  assert.match(rolePermissions, /organization: orgUrl/)
   const roleLoadStart = app.indexOf('setRoleProfilesLoading(true)')
   const roleLoadSection = app.slice(roleLoadStart, roleLoadStart + 1800)
   assert.ok(roleLoadSection.indexOf('setRoleProfiles(profiles)') < roleLoadSection.indexOf('loadRoleRowsForAdmin()'), 'program permissions must be published before the slower admin and staff lookups')
@@ -105,6 +108,8 @@ test('Active Client Roster is standalone, role-scoped, and independent of cadenc
   assert.doesNotMatch(panel, /main\.aspx|target="_blank"/)
   const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
   assert.match(css, /\.impact-roster-table \{[^}]*font-size: \.78rem/s)
+  assert.match(css, /\.hub-main > \.impact-management \{[^}]*align-self: stretch/s)
+  assert.match(css, /\.impact-management \{[^}]*grid-template-columns: minmax\(0, 1fr\)/s)
 })
 
 test('My Impact shows aggregates before resolving client display names', () => {

@@ -4,6 +4,7 @@ import { ensureAuthToken } from './auth'
 import type { CompassUser } from '../types/auth'
 
 const ROLE_TABLE_ALIAS = 'cr52b_compassroletables'
+const DEFAULT_ORG_URL = 'https://org1f466e4e.crm.dynamics.com'
 const runtimeDataClient = getClient(dataSourcesInfo as any)
 
 type RawRoleRow = {
@@ -199,7 +200,7 @@ function userMatchesRoleById(user: CompassUser, jsonUsersValue: unknown): boolea
 }
 
 async function listRoleRowsRuntime(): Promise<RawRoleRow[]> {
-  const orgUrl = (import.meta.env.VITE_DATAVERSE_ORG_URL || '').toString().trim().replace(/\/$/, '')
+  const orgUrl = String(import.meta.env.VITE_DATAVERSE_ORG_URL || DEFAULT_ORG_URL).trim().replace(/\/+$/, '')
   const failures: string[] = []
 
   const describeFailure = (result: any, fallback: string) => {
@@ -252,7 +253,7 @@ async function listRoleRowsRuntime(): Promise<RawRoleRow[]> {
 }
 
 async function listRoleRowsLocal(): Promise<RawRoleRow[]> {
-  const orgUrl = (import.meta.env.VITE_DATAVERSE_ORG_URL || '').toString().trim().replace(/\/$/, '')
+  const orgUrl = String(import.meta.env.VITE_DATAVERSE_ORG_URL || DEFAULT_ORG_URL).trim().replace(/\/+$/, '')
   if (!orgUrl) return []
 
   const token = await ensureAuthToken()
