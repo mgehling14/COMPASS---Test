@@ -179,7 +179,11 @@ export function draftForOperation(s: OperationSession, form: OperationForm, prog
 export function makeFixtureDocument(kind: FixtureDocument['kind'], replaces?: string): FixtureDocument {
   return { id: crypto.randomUUID(), name: kind === 'Signed packet' ? 'synthetic-signed-packet.txt' : 'synthetic-evidence.txt', kind, bytes: kind === 'Signed packet' ? 'SYNTHETIC TEST ONLY. Example signed packet; Example Client / Example Staff, 2026-11-20. Not a real signature.' : 'SYNTHETIC TEST ONLY. Disposable local evidence; no client record or real document.', replaces, received: businessToday() }
 }
-export function activeMembers(draft: OperationDraft) { const asOf = opText(draft.values, 'asOf') || businessToday(); return draft.members.filter(m => m.start && m.start <= asOf && (!m.end || m.end >= asOf)) }
+export function activeMembers(draft: OperationDraft) {
+  const asOf = opText(draft.values, 'asOf') || businessToday()
+  if (!validOperationDate(asOf)) return []
+  return draft.members.filter(m => validOperationDate(m.start) && m.start <= asOf && (!m.end || validOperationDate(m.end) && m.end >= m.start && m.end >= asOf))
+}
 export function householdCounts(draft: OperationDraft, profiles: Record<string, ProfileValues> = {}) {
   const asOf = opText(draft.values, 'asOf') || businessToday()
   const members = activeMembers(draft), counts = { total: members.length, children: 0, unknown: 0 }
@@ -205,7 +209,7 @@ export function householdForPerson(session: OperationSession, program: Wave2Prog
   // A local edited household replaces its fixture; never resurrect its old head.
   const drafts = Object.entries(session.drafts).filter(([key]) => key.startsWith('household:shared:'))
   const candidates = drafts.length ? drafts.map(([, draft]) => draft) : [exampleOperation('household', program)]
-  return candidates.find(draft => opText(draft.values, 'head') === session.clientId && activeMembers({ ...draft, values: { ...draft.values, asOf } }).some(m => m.person === session.clientId && m.relationship === 'Self'))
+  return candidates.find(draft => opText(draft.values, 'head') === session.clientId && activeMembers({ ...draft, values: { ...draft.values, asOf } }).filter(m => m.person === session.clientId && m.relationship === 'Self').length === 1)
 }
 export function enrollmentScope(session: OperationSession, program: Wave2Program, episodeId: string) {
   const draft = session.drafts[operationKey('program-enrollment', program, session.clientId)]

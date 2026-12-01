@@ -204,5 +204,8 @@ test('household enrollment requires the dated head; services inherit the selecte
   const household=example('household');household.members[0].end='2025-12-31';s.drafts[api.operationKey('household','cap',s.clientId)]=household
   assert.ok(validate('sample-alex').scope);assert.equal(api.enrollmentScope(s,'cap',episode).label,'Household needs review')
   assert.ok(api.validateOperation(example('services'),'services','cap',s.clientId,'2026-12-01',{session:s}).episode)
+  household.members[0].end='';household.members[0].start='2025-02-30';assert.ok(validate('sample-alex').scope)
+  household.members[0].start='2026-01-01';household.members.push({...household.members[0],id:'duplicate-head'});assert.ok(validate('sample-alex').scope)
+  household.members.pop();assert.deepEqual(validate('sample-alex'),{})
   d.values.scope='Individual';assert.deepEqual(validate('sample-alex'),{})
 })
