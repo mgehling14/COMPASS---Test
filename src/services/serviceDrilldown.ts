@@ -1,5 +1,5 @@
 import { readImpactRows, loadImpactClientDetails } from './impactMetrics'
-import { impactPeriodRange, type ImpactPeriod } from './impactMath'
+import { serviceDrilldownDateBounds, type ServiceDrilldownDateRange } from './serviceDrilldownDates'
 import { readSharedCachedImpact } from './impactLoadCache'
 import { excludeArchived } from './archive'
 import { PROGRAM_ENROLLMENT_FIELDS } from './programEnrollment'
@@ -28,8 +28,8 @@ async function readChunks<T>(values: string[], action: (ids: string[]) => Promis
   return results.flat()
 }
 
-export function loadServiceDrilldown(scope: ServiceDrilldownScope, period: ImpactPeriod, signal: AbortSignal): Promise<ServiceDrilldownRow[]> {
-  const { from, toExclusive } = impactPeriodRange(period)
+export async function loadServiceDrilldown(scope: ServiceDrilldownScope, range: ServiceDrilldownDateRange, signal: AbortSignal): Promise<ServiceDrilldownRow[]> {
+  const { from, toExclusive } = serviceDrilldownDateBounds(range)
   const permitted = programs.filter((program) => scope.programs.some((value) => value.trim().toLowerCase() === program.toLowerCase()))
   if (!permitted.length) return Promise.resolve([])
   if (!scope.canViewTeam && !scope.staffName.trim()) return Promise.reject(new Error('Your COMPASS display name is required to match your service records.'))

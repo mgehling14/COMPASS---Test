@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { groupServiceDrilldown, scopeServiceDrilldown, summarizeServiceDrilldown } from './serviceDrilldownModel.ts'
-import { impactPeriodRange } from './impactMath.ts'
+import { serviceDrilldownDateBounds } from './serviceDrilldownDates.ts'
 
 const row = (overrides = {}) => ({ id: 's1', recordId: 'SV-1', staff: 'Alex', program: 'DV Shelter', category: 'Housing', minutes: 60, date: '2026-12-01', clientName: 'Client', ...overrides })
 
@@ -33,21 +33,22 @@ test('Staff and category counts reconcile with fractional hours and preserve ful
   assert.equal(groups[1].hours, 0)
 })
 
-function loaderHarness() {
-  const queries = []
-  const { from } = impactPeriodRange('month')
+const dateRange = { startDate: '2026-12-01', endDate: '2026-12-31' }
+function loaderHarness(extraServices = []) {
+  const queries = [], cacheKeys = []
+  const { from } = serviceDrilldownDateBounds(dateRange)
   const enrollment = { cmps_programenrollment1id: 'e1', cmps_recordid: 'PE-1', cmps_program: 125570000, cmps_servicestartdate: '2025-01-01', cmps_serviceenddate: '2026-11-30', _cmps_clientid_value: 'c1' }
   const service = { cmps_servicesid: 's1', cmps_recordid: 'SV-1', cmps_createdby: 'Alex', cmps_dateofservice: from, cmps_minutes: 45, cmps_servicecategory: 125570000, cmps_service: 125570000, cmps_additionalservicedetail: 125570009, cmps_additionalservicedetailother: 'Custom detail', cmps_funder: 125570000, cmps_servicenotes: 'Notes', _cmps_programenrollment_value: 'e1' }
   const mocks = {
     './impactMetrics': {
       readImpactRows: async (table, query) => {
         queries.push({ table, query })
-        return table === 'cmps_programenrollment1s' ? [enrollment, { ...enrollment, cmps_programenrollment1id: 'unauthorized', cmps_program: 125570001 }] : [service, { ...service, cmps_servicesid: 'copy' }, { ...service, cmps_servicesid: 'other', cmps_recordid: 'SV-2', cmps_createdby: 'Sam' }, { ...service, cmps_servicesid: 'archived', cmps_recordid: 'SV-3', cmps_isarchived: 125570000 }]
+        return table === 'cmps_programenrollment1s' ? [enrollment, { ...enrollment, cmps_programenrollment1id: 'unauthorized', cmps_program: 125570001 }] : [service, { ...service, cmps_servicesid: 'copy' }, { ...service, cmps_servicesid: 'other', cmps_recordid: 'SV-2', cmps_createdby: 'Sam' }, { ...service, cmps_servicesid: 'archived', cmps_recordid: 'SV-3', cmps_isarchived: 125570000 }, ...extraServices.map((overrides) => ({ ...service, ...overrides }))]
       },
       loadImpactClientDetails: async () => [{ id: 'c1', recordId: 'CP-1', name: 'Client Name' }],
     },
-    './impactMath': { impactPeriodRange },
-    './impactLoadCache': { readSharedCachedImpact: (_cache, _key, signal, load) => load(signal) },
+    './serviceDrilldownDates': { serviceDrilldownDateBounds },
+    './impactLoadCache': { readSharedCachedImpact: (_cache, key, signal, load) => { cacheKeys.push(key); return load(signal) } },
     './archive': { excludeArchived: (filter) => `(${filter}) and cmps_isarchived ne 125570000` },
     './programEnrollment': { PROGRAM_ENROLLMENT_FIELDS: [{ field: 'cmps_program', options: ['DV Shelter', 'DV Outreach'] }] },
     './services': { SERVICE_CATEGORY_OPTIONS: ['Housing'], SERVICE_OPTIONS: ['Shelter'], SERVICE_ADDITIONAL_DETAIL_CHOICES: [{ value: 125570009, label: 'Other' }], FUNDER_OPTIONS: ['Grant'] },
@@ -57,12 +58,12 @@ function loaderHarness() {
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText
   const exports = {}
   new Function('require', 'exports', compiled)((name) => { assert.ok(mocks[name], `Unexpected dependency ${name}`); return mocks[name] }, exports)
-  return { load: exports.loadServiceDrilldown, queries }
+  return { load: exports.loadServiceDrilldown, queries, cacheKeys }
 }
 
 test('Loader applies program, service date and creator filters and includes ended enrollments', async () => {
   const { load, queries } = loaderHarness()
-  const rows = await load({ staffName: 'Alex', canViewTeam: false, programs: ['DV Shelter'] }, 'month', new AbortController().signal)
+  const rows = await load({ staffName: 'Alex', canViewTeam: false, programs: ['DV Shelter'] }, dateRange, new AbortController().signal)
   assert.equal(rows.length, 1)
   assert.equal(rows[0].clientRecordId, 'CP-1')
   assert.equal(rows[0].clientName, 'Client Name')
@@ -74,7 +75,7 @@ test('Loader applies program, service date and creator filters and includes ende
   assert.match(queries[0].query.$filter, /cmps_program eq 125570000/)
   assert.doesNotMatch(queries[0].query.$filter, /cmps_serviceenddate eq null/)
   assert.match(queries[1].query.$filter, /cmps_createdby eq 'Alex'/)
-  const { from, toExclusive } = impactPeriodRange('month')
+  const { from, toExclusive } = serviceDrilldownDateBounds(dateRange)
   assert.ok(queries[1].query.$filter.includes(`cmps_dateofservice ge ${from}`))
   assert.ok(queries[1].query.$filter.includes(`cmps_dateofservice lt ${toExclusive}`))
   assert.doesNotMatch(queries[1].query.$filter, /unauthorized/)
@@ -119,10 +120,33 @@ test('Category summaries follow the selected program scope and do not sum overla
 test('Team loader includes colleagues, keeps program restriction, and no-access scope makes no reads', async () => {
   const { load, queries } = loaderHarness()
   const signal = new AbortController().signal
-  assert.deepEqual(await load({ staffName: 'Manager', canViewTeam: true, programs: [] }, 'month', signal), [])
+  assert.deepEqual(await load({ staffName: 'Manager', canViewTeam: true, programs: [] }, dateRange, signal), [])
   assert.equal(queries.length, 0)
-  const rows = await load({ staffName: 'Manager', canViewTeam: true, programs: ['DV Shelter'] }, 'month', signal)
+  const rows = await load({ staffName: 'Manager', canViewTeam: true, programs: ['DV Shelter'] }, dateRange, signal)
   assert.deepEqual(rows.map((item) => item.staff), ['Alex', 'Sam'])
   assert.doesNotMatch(queries[1].query.$filter, /cmps_createdby eq/)
   assert.match(queries[1].query.$filter, /_cmps_programenrollment_value eq e1/)
+})
+
+test('Custom dates include the entire end day and exclude services outside either endpoint', async () => {
+  const { load, queries, cacheKeys } = loaderHarness([
+    { cmps_servicesid: 'end', cmps_recordid: 'SV-END', cmps_dateofservice: '2026-12-31T23:59:59Z' },
+    { cmps_servicesid: 'before', cmps_recordid: 'SV-BEFORE', cmps_dateofservice: '2026-11-30' },
+    { cmps_servicesid: 'after', cmps_recordid: 'SV-AFTER', cmps_dateofservice: '2027-01-01' },
+  ])
+  const scope = { staffName: 'Alex', canViewTeam: false, programs: ['DV Shelter'] }, signal = new AbortController().signal
+  assert.deepEqual((await load(scope, dateRange, signal)).map((row) => row.id), ['copy', 'end'])
+  assert.match(queries[1].query.$filter, /cmps_dateofservice ge 2026-12-01 and cmps_dateofservice lt 2027-01-01/)
+  assert.deepEqual((await load(scope, { startDate: '2026-12-31', endDate: '2026-12-31' }, signal)).map((row) => row.id), ['end'])
+  assert.notEqual(cacheKeys[0], cacheKeys[1], 'date changes must not reuse the previous range cache')
+})
+
+test('Invalid custom dates reject before any Dataverse reads or cache access', async () => {
+  const { load, queries, cacheKeys } = loaderHarness()
+  const scope = { staffName: 'Alex', canViewTeam: false, programs: ['DV Shelter'] }
+  for (const range of [{ startDate: '', endDate: '' }, { startDate: '2026-02-30', endDate: '2026-03-01' }, { startDate: '2026-12-31', endDate: '2026-12-01' }]) {
+    await assert.rejects(load(scope, range, new AbortController().signal))
+  }
+  assert.equal(queries.length, 0)
+  assert.equal(cacheKeys.length, 0)
 })

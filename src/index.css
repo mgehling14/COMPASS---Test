@@ -4881,6 +4881,13 @@ h5 {
 .impact-service-summary { margin: 0 0 1rem; }
 .impact-service-summary h3 { margin-bottom: .5rem; }
 .impact-service-summary-table { width: 100%; }
+.impact-service-date-filter fieldset { margin: 0; padding: .75rem; border: 1px solid var(--line); border-radius: .5rem; min-width: 0; }
+.impact-service-date-filter legend { font-weight: 650; }
+.impact-service-date-inputs { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.impact-service-date-inputs label { display: grid; gap: .35rem; font-weight: 600; min-width: 0; }
+.impact-service-date-inputs input { max-width: 100%; box-sizing: border-box; }
+.impact-service-date-filter .hint { margin: .5rem 0 0; }
+.impact-section > .impact-period-picker { justify-self: start; }
 .impact-service-totals { font-weight: 650; }
 .impact-roster-record-link:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; border-radius: 2px; }
 @media (max-width: 680px) { .impact-roster-toolbar { align-items: stretch; flex-direction: column; } .impact-roster-program-filter { min-width: 0; } }

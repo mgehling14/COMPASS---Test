@@ -1,6 +1,13 @@
 COMPASS collaboration policy — continuous-sync revision
 November 20, 2026
 
+Independent report dates — December 1, 2026 (America/Phoenix)
+- User clarified that My Impact keeps its cadence buttons and Service Drilldown gets custom start/end dates. Moved the buttons from the shared report hero into My Impact and removed the period prop from Service Drilldown.
+- Service Drilldown now owns an independent Date of Service range, initially the full current calendar month. Staff edit Start Date and End Date, then Apply dates. Draft edits leave the applied report intact; the applied range is explicitly displayed. Existing program/role scope still applies to all records and summary totals.
+- Both endpoints are inclusive. Validated date-only inputs are converted to an exclusive next-day upper bound in UTC, preserving end-of-day inclusion across month/year/leap-day and DST boundaries. Invalid, missing, or reversed dates do not issue a Dataverse query. Cache keys include both applied date bounds; My Impact cadence changes do not refresh or change Service Drilldown.
+- Validation: production build passed; lint passed with existing warnings; all 28 focused Impact, Service Drilldown, custom-date, and sortable-table tests passed. Tests exercise date input and submit handlers, invalid/disabled submissions, inclusive filtering, cache isolation, and section control ownership. No authenticated browser or live Dataverse verification was performed for this date-control change. The previously documented unrelated searchWorkspacePackage table-count baseline failure was not rerun or modified.
+- Changes remain a local checkpoint. No GitHub push or PAC deployment was requested or performed for this change.
+
 Service Drilldown enhancements — December 1, 2026 (America/Phoenix)
 - Added shared ascending/descending column sorting to each service table and the new category summary. Numeric hours and counts use raw numeric sort values; dates use ISO sort values. The shared sorter now accepts optional detail rows and inserts those after sorting so expanded notes remain attached to their service.
 - Client ID/name opens Client Profile; Program Name opens Program Enrollment; Date of Service opens Services. These reuse the existing permission-checked COMPASS viewers and Back to Impact behavior. Enrollment record IDs are now loaded alongside enrollment GUIDs.
