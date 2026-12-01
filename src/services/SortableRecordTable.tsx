@@ -10,7 +10,8 @@ function recordCellText(node: ReactNode): string {
   if (element.props['data-sort-value'] !== undefined) return String(element.props['data-sort-value'] ?? '')
   return recordCellText(element.props.children)
 }
-export default function SortableRecordTable({ children, ...props }: TableHTMLAttributes<HTMLTableElement>) {
+type Props = TableHTMLAttributes<HTMLTableElement> & { renderRowDetail?: (row: ReactElement) => ReactNode }
+export default function SortableRecordTable({ children, renderRowDetail, ...props }: Props) {
   const [sort, setSort] = useState<{ column: number; direction: RecordSortDirection } | null>(null)
   const sections = Children.toArray(children)
   const head = sections.find((node) => isValidElement(node) && node.type === 'thead') as Element | undefined
@@ -33,14 +34,14 @@ export default function SortableRecordTable({ children, ...props }: TableHTMLAtt
       })
       return cloneElement(element, {}, cloneElement(headerRow, {}, columns))
     }
-    if (element.type === 'tbody' && sort) {
+    if (element.type === 'tbody' && (sort || renderRowDetail)) {
       const rows = Children.toArray(element.props.children)
-      const sorted = sortRecordRows(rows, (row) => {
+      const sorted = sort ? sortRecordRows(rows, (row) => {
         if (!isValidElement(row)) return ''
         const cells = Children.toArray((row as Element).props.children)
         return recordCellText(cells[sort.column])
-      }, recordSortKind(heading), sort.direction)
-      return cloneElement(element, {}, sorted)
+      }, recordSortKind(heading), sort.direction) : rows
+      return cloneElement(element, {}, renderRowDetail ? sorted.flatMap((row) => isValidElement(row) ? [row, renderRowDetail(row)] : [row]) : sorted)
     }
     return element
   })

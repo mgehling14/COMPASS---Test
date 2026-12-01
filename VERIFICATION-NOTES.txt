@@ -1,6 +1,15 @@
 COMPASS collaboration policy — continuous-sync revision
 November 20, 2026
 
+Service Drilldown enhancements — December 1, 2026 (America/Phoenix)
+- Added shared ascending/descending column sorting to each service table and the new category summary. Numeric hours and counts use raw numeric sort values; dates use ISO sort values. The shared sorter now accepts optional detail rows and inserts those after sorting so expanded notes remain attached to their service.
+- Client ID/name opens Client Profile; Program Name opens Program Enrollment; Date of Service opens Services. These reuse the existing permission-checked COMPASS viewers and Back to Impact behavior. Enrollment record IDs are now loaded alongside enrollment GUIDs.
+- Overall, staff, category-within-staff, and cross-staff category totals include distinct clients using normalized client GUIDs, excluding blanks. Overall client counts are computed independently rather than summed across overlapping staff/category groups. Existing program/period/role scope remains applied before summaries.
+- Added Service Summary at the top with service counts, hours, and distinct clients per category. Staff not recorded sorts last. Notes start collapsed for every row and expand below that service across all 13 columns. Expanded text uses the visible scroll-container width and sticky positioning, wraps paragraphs and unbroken words, and does not require horizontal scrolling to read.
+- Validation: production build passed; lint passed with existing warnings; 60 focused Impact, Service Drilldown, sorting, and Wave 2 tests passed. Broader screening/search checks: 34 passed and one pre-existing failure in searchWorkspacePackage.regression.test.mjs:301 (expected 17 sortable App tables, actual 19). The identical failure was reproduced in the clean previously deployed 7f0b4fb checkout; that unrelated assertion was not changed.
+- Local Chrome UI verification with synthetic records confirmed numeric ascending sort (2 before 10), the correct service ID passed on click, note expansion directly below its record, and long text wrapping at both 1000px and 480px preview widths while the table was horizontally scrolled. Temporary preview files and server were removed/stopped afterward. Authenticated record opening and live Sandbox data were not changed or verified for this enhancement.
+- This enhancement is a local checkpoint only. No GitHub push or PAC deployment was requested or performed for these additional changes.
+
 What changed
 - Replaced final-feature-only GitHub sharing with synchronization after each coherent code-change checkpoint, including buildable work in progress.
 - A requested Sandbox publish now requires Git integration first and a freshly built clean checkout of latest combined main.

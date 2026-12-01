@@ -37,7 +37,7 @@ export function loadServiceDrilldown(scope: ServiceDrilldownScope, period: Impac
   return readSharedCachedImpact(cache, key, signal, async (requestSignal) => {
     // Include ended enrollments: this report is scoped by service date, not active enrollment status.
     const enrollments = await readImpactRows('cmps_programenrollment1s', {
-      '$select': 'cmps_programenrollment1id,cmps_program,cmps_servicestartdate,cmps_serviceenddate,_cmps_clientid_value,cmps_isarchived',
+      '$select': 'cmps_programenrollment1id,cmps_recordid,cmps_program,cmps_servicestartdate,cmps_serviceenddate,_cmps_clientid_value,cmps_isarchived',
       '$filter': excludeArchived(`(${permitted.map((program) => `cmps_program eq ${125570000 + programs.indexOf(program)}`).join(' or ')})`),
     }, requestSignal)
     const allowed = new Set(permitted.map((program) => program.toLowerCase()))
@@ -57,7 +57,7 @@ export function loadServiceDrilldown(scope: ServiceDrilldownScope, period: Impac
         category: label(row, 'cmps_servicecategory', SERVICE_CATEGORY_OPTIONS) || 'Uncategorized', service: label(row, 'cmps_service', SERVICE_OPTIONS) || 'Unspecified',
         serviceDetail: detail === 'Other' ? text(row.cmps_additionalservicedetailother) || detail : detail,
         funder: label(row, 'cmps_funder', FUNDER_OPTIONS), notes: text(row.cmps_servicenotes), minutes: Math.max(0, Number(row.cmps_minutes) || 0),
-        enrollmentId, clientId: id(enrollment?._cmps_clientid_value), clientRecordId: '', clientName: '', program: label(enrollment || {}, 'cmps_program', programs),
+        enrollmentId, enrollmentRecordId: text(enrollment?.cmps_recordid), clientId: id(enrollment?._cmps_clientid_value), clientRecordId: '', clientName: '', program: label(enrollment || {}, 'cmps_program', programs),
         programStartDate: date(enrollment?.cmps_servicestartdate), programEndDate: date(enrollment?.cmps_serviceenddate),
       }
     }), scope)

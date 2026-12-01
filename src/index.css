@@ -4875,7 +4875,12 @@ h5 {
 .impact-service-categories { padding: 0 .75rem .75rem; display: grid; gap: .5rem; }
 .impact-service-category > .impact-roster-table-wrap { border: 0; border-top: 1px solid var(--line); }
 .impact-service-table td { max-width: none; overflow: visible; text-overflow: clip; }
-.impact-service-table td.impact-service-notes { min-width: 20rem; max-width: 32rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.impact-service-table td.impact-service-note-detail { padding: 0; white-space: normal; background: var(--bg-panel); }
+.impact-service-note-content { position: sticky; left: 0; box-sizing: border-box; width: var(--impact-service-viewport-width); max-width: 100%; padding: .85rem; white-space: normal; overflow-wrap: anywhere; }
+.impact-service-note-content p { margin: .5rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.impact-service-summary { margin: 0 0 1rem; }
+.impact-service-summary h3 { margin-bottom: .5rem; }
+.impact-service-summary-table { width: 100%; }
 .impact-service-totals { font-weight: 650; }
 .impact-roster-record-link:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; border-radius: 2px; }
 @media (max-width: 680px) { .impact-roster-toolbar { align-items: stretch; flex-direction: column; } .impact-roster-program-filter { min-width: 0; } }

@@ -1,7 +1,7 @@
 import type { ImpactServiceRecord } from './impactMath'
 
 export type ServiceDrilldownRow = ImpactServiceRecord & {
-  staff: string; programStartDate: string; programEndDate: string; serviceDetail: string; funder: string; notes: string
+  staff: string; enrollmentRecordId: string; programStartDate: string; programEndDate: string; serviceDetail: string; funder: string; notes: string
 }
 export type ServiceDrilldownScope = { staffName: string; canViewTeam: boolean; programs: string[] }
 const normalize = (value: string) => value.trim().toLocaleLowerCase()
@@ -14,6 +14,21 @@ export function scopeServiceDrilldown(rows: ServiceDrilldownRow[], scope: Servic
     .map((row) => [row.recordId || row.id, row])).values()]
 }
 
+function serviceTotals(rows: ServiceDrilldownRow[]) {
+  return { count: rows.length, hours: rows.reduce((sum, row) => sum + Math.max(0, Number(row.minutes) || 0), 0) / 60,
+    clients: new Set(rows.map((row) => normalize(row.clientId || '').replace(/[{}]/g, '')).filter(Boolean)).size }
+}
+
+export function summarizeServiceDrilldown(rows: ServiceDrilldownRow[]) {
+  const categories = new Map<string, ServiceDrilldownRow[]>()
+  for (const row of rows) {
+    const category = row.category || 'Uncategorized'
+    if (!categories.has(category)) categories.set(category, [])
+    categories.get(category)!.push(row)
+  }
+  return { ...serviceTotals(rows), categories: [...categories].map(([category, items]) => ({ category, ...serviceTotals(items), rows: [...items].sort((a, b) => b.date.localeCompare(a.date) || a.clientName.localeCompare(b.clientName)) })).sort((a, b) => a.category.localeCompare(b.category)) }
+}
+
 export function groupServiceDrilldown(rows: ServiceDrilldownRow[]) {
   const staff = new Map<string, { label: string; rows: ServiceDrilldownRow[] }>()
   for (const row of rows) {
@@ -21,14 +36,7 @@ export function groupServiceDrilldown(rows: ServiceDrilldownRow[]) {
     if (!staff.has(key)) staff.set(key, { label, rows: [] })
     staff.get(key)!.rows.push(row)
   }
-  const hours = (items: ServiceDrilldownRow[]) => items.reduce((sum, row) => sum + Math.max(0, Number(row.minutes) || 0), 0) / 60
   return [...staff].map(([key, group]) => {
-    const categories = new Map<string, ServiceDrilldownRow[]>()
-    for (const row of group.rows) {
-      const category = row.category || 'Uncategorized'
-      if (!categories.has(category)) categories.set(category, [])
-      categories.get(category)!.push(row)
-    }
-    return { key, staff: group.label, count: group.rows.length, hours: hours(group.rows), categories: [...categories].map(([category, items]) => ({ category, count: items.length, hours: hours(items), rows: [...items].sort((a, b) => b.date.localeCompare(a.date) || a.clientName.localeCompare(b.clientName)) })).sort((a, b) => a.category.localeCompare(b.category)) }
-  }).sort((a, b) => a.staff.localeCompare(b.staff))
+    return { key, staff: group.label, ...summarizeServiceDrilldown(group.rows) }
+  }).sort((a, b) => Number(a.key === 'staff not recorded') - Number(b.key === 'staff not recorded') || a.staff.localeCompare(b.staff))
 }

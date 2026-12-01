@@ -20,8 +20,8 @@ type Props = {
   canOpenClientRecords: boolean
   authorizedPrograms: string[]
   onOpenRosterClient: (row: ActiveRosterRow) => boolean
-  onOpenRosterProgramEnrollment: (row: ActiveRosterRow) => boolean
-  onOpenRosterService: (row: ActiveRosterRow) => boolean
+  onOpenRosterProgramEnrollment: (row: Pick<ActiveRosterRow, 'enrollmentId' | 'enrollmentRecordId'>) => boolean
+  onOpenRosterService: (row: Pick<ActiveRosterRow, 'serviceId' | 'serviceRecordId'>) => boolean
   onOpenRosterBedEnrollment: (row: ActiveRosterRow) => boolean
 }
 type Slice = { label: string; value: number; color: string }
@@ -159,7 +159,7 @@ export default function ImpactManagementPanel({ staffName, canViewTeamServices, 
       </>}
     </section>
     <ActiveClientRoster authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenRosterClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={onOpenRosterService} onOpenBedEnrollment={onOpenRosterBedEnrollment} />
-    <ServiceDrilldownPanel staffName={staffName} canViewTeam={canViewTeamServices} authorizedPrograms={authorizedPrograms} period={period} programsLoading={programsLoading} programsError={programsError} />
+    <ServiceDrilldownPanel staffName={staffName} canViewTeam={canViewTeamServices} authorizedPrograms={authorizedPrograms} period={period} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={(row) => onOpenRosterService({ serviceId: row.id, serviceRecordId: row.recordId })} />
     {detail ? <div className="impact-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null) }}><section className="panel impact-dialog" role="dialog" aria-modal="true" aria-labelledby="impact-dialog-title"><header className="impact-dialog-header"><div><p className="eyebrow">My Impact detail</p><h2 id="impact-dialog-title">{detail.title}</h2><p className="hint">{detail.services?.length ?? detail.calls?.length ?? 0} record(s) contribute to this selection.</p></div><button type="button" className="secondary" onClick={() => setDetail(null)}>Close</button></header>
       <div className="impact-detail-list">{detail.services ? detail.services.length ? detail.services.map((row) => <article className="impact-detail-row" key={row.id}><div className="impact-detail-primary"><strong>{row.recordId || 'Service record'}</strong><span>{row.date || 'Date not recorded'} · {row.category} · {row.service}</span><small>{row.clientName || 'Client'}{row.clientRecordId ? ` · ${row.clientRecordId}` : ''}{row.program ? ` · ${row.program}` : ''}</small></div><span className="impact-detail-hours">{money(row.minutes / 60)}h</span><button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenService(row)) setDetail(null) }}>Open Service</button>{row.clientId ? <button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenClient(row.clientId, row.clientRecordId)) setDetail(null) }}>Open Client</button> : null}</article>) : <p className="hint">No service records in this selection.</p> : detail.calls?.length ? detail.calls.map((row) => <article className="impact-detail-row" key={row.id}><div className="impact-detail-primary"><strong>{row.recordId || 'Helpline record'}</strong><span>{row.date || 'Date not recorded'} · {row.contactType}{row.program ? ` · ${row.program}` : ''}</span></div>{row.clientId ? <button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenClient(row.clientId, '')) setDetail(null) }}>Open Client</button> : null}<button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenHelpline(row)) setDetail(null) }}>Open Helpline</button></article>) : <p className="hint">No call records in this period.</p>}</div>
     </section></div> : null}

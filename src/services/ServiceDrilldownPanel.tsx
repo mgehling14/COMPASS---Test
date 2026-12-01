@@ -1,21 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ImpactPeriod } from './impactMath'
 import { loadServiceDrilldown } from './serviceDrilldown'
-import { groupServiceDrilldown, scopeServiceDrilldown, type ServiceDrilldownRow } from './serviceDrilldownModel'
+import { groupServiceDrilldown, scopeServiceDrilldown, summarizeServiceDrilldown, type ServiceDrilldownRow } from './serviceDrilldownModel'
+import SortableRecordTable from './SortableRecordTable'
+import ServiceDrilldownTable, { type ServiceDrilldownRecordActions } from './ServiceDrilldownTable'
 
-type Props = {
+type Props = ServiceDrilldownRecordActions & {
   staffName: string; canViewTeam: boolean; authorizedPrograms: string[]; period: ImpactPeriod
   programsLoading: boolean; programsError: string
 }
 const hours = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 2 })
-function formatDate(value: string) {
-  if (!value) return ''
-  const [year, month, day] = value.split('-').map(Number)
-  return new Date(year, month - 1, day).toLocaleDateString()
-}
-const columns = ['Staff', 'Client Id', 'Client Name', 'Program Name', 'Program Start Date', 'Program End Date', 'Date of Service', 'Service Category', 'Service', 'Service Detail', 'Funder', 'Service Hours', 'Service Notes']
-
-export default function ServiceDrilldownPanel({ staffName, canViewTeam, authorizedPrograms, period, programsLoading, programsError }: Props) {
+export default function ServiceDrilldownPanel({ staffName, canViewTeam, authorizedPrograms, period, programsLoading, programsError, onOpenClient, onOpenProgramEnrollment, onOpenService }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [selectedProgram, setSelectedProgram] = useState('all')
   const [result, setResult] = useState<{ key: string; rows: ServiceDrilldownRow[] } | null>(null)
@@ -38,6 +33,7 @@ export default function ServiceDrilldownPanel({ staffName, canViewTeam, authoriz
   const effectiveProgram = programs.includes(selectedProgram) ? selectedProgram : 'all'
   const rows = useMemo(() => result?.key === requestKey && accessReady ? scopeServiceDrilldown(result.rows, { staffName, canViewTeam, programs }, effectiveProgram) : [], [result, requestKey, accessReady, staffName, canViewTeam, programs, effectiveProgram])
   const groups = useMemo(() => groupServiceDrilldown(rows), [rows])
+  const summary = useMemo(() => summarizeServiceDrilldown(rows), [rows])
   const loaded = accessReady && result?.key === requestKey
   const failure = error?.key === requestKey ? error.message : ''
   return <details className="impact-roster panel impact-service-drilldown" onToggle={(event) => setExpanded(event.currentTarget.open)}>
@@ -51,19 +47,21 @@ export default function ServiceDrilldownPanel({ staffName, canViewTeam, authoriz
       {expanded && accessReady && !loaded && !failure ? <p className="hint" role="status">Loading Service Drilldown…</p> : null}
       {accessReady && failure ? <p className="error" role="alert">Service Drilldown could not be loaded. {failure}</p> : null}
       {loaded ? <>
-        <p className="impact-service-totals" role="status">{rows.length.toLocaleString()} services · {hours(groups.reduce((sum, group) => sum + group.hours, 0))} total service hours</p>
+        <section className="impact-service-summary" aria-label="Service Drilldown summary">
+          <h3>Service Summary</h3>
+          <p className="impact-service-totals" role="status">{summary.count.toLocaleString()} services · {hours(summary.hours)} total service hours · {summary.clients.toLocaleString()} distinct clients served</p>
+          {rows.length ? <div className="impact-roster-table-wrap"><SortableRecordTable className="impact-roster-table impact-service-summary-table">
+            <thead><tr><th>Service Category</th><th>Service Count</th><th>Service Hours</th><th>Number of Clients Served</th></tr></thead>
+            <tbody>{summary.categories.map((category) => <tr key={category.category}><td>{category.category}</td><td data-sort-value={category.count}>{category.count.toLocaleString()}</td><td data-sort-value={category.hours}>{hours(category.hours)}</td><td data-sort-value={category.clients}>{category.clients.toLocaleString()}</td></tr>)}</tbody>
+          </SortableRecordTable></div> : null}
+          <p className="hint">Clients are counted once in each group using their client ID. A client in multiple categories or staff groups is counted once in the overall total.</p>
+        </section>
         {!rows.length ? <p className="hint">No services for this reporting period and program selection.</p> : null}
         <div key={`${requestKey}|${effectiveProgram}`} className="impact-service-groups">{groups.map((group) => <details key={group.key} className="impact-service-staff">
-          <summary><strong>{group.staff}</strong><span>{group.count.toLocaleString()} services · {hours(group.hours)} hours</span></summary>
+          <summary><strong>{group.staff}</strong><span>{group.count.toLocaleString()} services · {hours(group.hours)} hours · {group.clients.toLocaleString()} distinct clients served</span></summary>
           <div className="impact-service-categories">{group.categories.map((category) => <details key={category.category} className="impact-service-category">
-            <summary><strong>{category.category}</strong><span>{category.count.toLocaleString()} services · {hours(category.hours)} hours</span></summary>
-            <div className="impact-roster-table-wrap" role="region" aria-label={`${group.staff}: ${category.category} services`} tabIndex={0}>
-              <table className="impact-roster-table impact-service-table"><thead><tr>{columns.map((column) => <th scope="col" key={column}>{column}</th>)}</tr></thead>
-                <tbody>{category.rows.map((row) => <tr key={row.id}>
-                  <td>{row.staff}</td><td>{row.clientRecordId}</td><td>{row.clientName}</td><td>{row.program}</td><td>{formatDate(row.programStartDate)}</td><td>{formatDate(row.programEndDate)}</td><td>{formatDate(row.date)}</td><td>{row.category}</td><td>{row.service}</td><td>{row.serviceDetail}</td><td>{row.funder}</td><td>{hours(row.minutes / 60)}</td><td className="impact-service-notes">{row.notes}</td>
-                </tr>)}</tbody>
-              </table>
-            </div>
+            <summary><strong>{category.category}</strong><span>{category.count.toLocaleString()} services · {hours(category.hours)} hours · {category.clients.toLocaleString()} distinct clients served</span></summary>
+            <ServiceDrilldownTable rows={category.rows} label={`${group.staff}: ${category.category} services`} onOpenClient={onOpenClient} onOpenProgramEnrollment={onOpenProgramEnrollment} onOpenService={onOpenService} />
           </details>)}</div>
         </details>)}</div>
       </> : null}

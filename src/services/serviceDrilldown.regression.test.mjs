@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
-import { groupServiceDrilldown, scopeServiceDrilldown } from './serviceDrilldownModel.ts'
+import { groupServiceDrilldown, scopeServiceDrilldown, summarizeServiceDrilldown } from './serviceDrilldownModel.ts'
 import { impactPeriodRange } from './impactMath.ts'
 
 const row = (overrides = {}) => ({ id: 's1', recordId: 'SV-1', staff: 'Alex', program: 'DV Shelter', category: 'Housing', minutes: 60, date: '2026-12-01', clientName: 'Client', ...overrides })
@@ -36,7 +36,7 @@ test('Staff and category counts reconcile with fractional hours and preserve ful
 function loaderHarness() {
   const queries = []
   const { from } = impactPeriodRange('month')
-  const enrollment = { cmps_programenrollment1id: 'e1', cmps_program: 125570000, cmps_servicestartdate: '2025-01-01', cmps_serviceenddate: '2026-11-30', _cmps_clientid_value: 'c1' }
+  const enrollment = { cmps_programenrollment1id: 'e1', cmps_recordid: 'PE-1', cmps_program: 125570000, cmps_servicestartdate: '2025-01-01', cmps_serviceenddate: '2026-11-30', _cmps_clientid_value: 'c1' }
   const service = { cmps_servicesid: 's1', cmps_recordid: 'SV-1', cmps_createdby: 'Alex', cmps_dateofservice: from, cmps_minutes: 45, cmps_servicecategory: 125570000, cmps_service: 125570000, cmps_additionalservicedetail: 125570009, cmps_additionalservicedetailother: 'Custom detail', cmps_funder: 125570000, cmps_servicenotes: 'Notes', _cmps_programenrollment_value: 'e1' }
   const mocks = {
     './impactMetrics': {
@@ -67,6 +67,7 @@ test('Loader applies program, service date and creator filters and includes ende
   assert.equal(rows[0].clientRecordId, 'CP-1')
   assert.equal(rows[0].clientName, 'Client Name')
   assert.equal(rows[0].programEndDate, '2026-11-30')
+  assert.equal(rows[0].enrollmentRecordId, 'PE-1')
   assert.equal(rows[0].serviceDetail, 'Custom detail')
   assert.equal(rows[0].funder, 'Grant')
   assert.equal(rows[0].minutes, 45)
@@ -77,6 +78,42 @@ test('Loader applies program, service date and creator filters and includes ende
   assert.ok(queries[1].query.$filter.includes(`cmps_dateofservice ge ${from}`))
   assert.ok(queries[1].query.$filter.includes(`cmps_dateofservice lt ${toExclusive}`))
   assert.doesNotMatch(queries[1].query.$filter, /unauthorized/)
+})
+
+test('Distinct client totals deduplicate across enrollments, categories, staff and mixed-case IDs', () => {
+  const rows = [
+    row({ clientId: '{CLIENT-A}', enrollmentId: 'e1' }),
+    row({ id: 's2', recordId: 'SV-2', clientId: 'client-a', enrollmentId: 'e2' }),
+    row({ id: 's3', recordId: 'SV-3', clientId: 'client-a', category: 'Advocacy' }),
+    row({ id: 's4', recordId: 'SV-4', clientId: 'client-b', staff: 'Sam' }),
+    row({ id: 's5', recordId: 'SV-5', clientId: 'client-a', staff: 'Sam' }),
+    row({ id: 's6', recordId: 'SV-6', clientId: '', staff: '' }),
+  ]
+  const total = summarizeServiceDrilldown(rows), groups = groupServiceDrilldown(rows)
+  assert.equal(total.count, 6)
+  assert.equal(total.hours, 6)
+  assert.equal(total.clients, 2)
+  assert.equal(total.categories.find((category) => category.category === 'Housing').clients, 2)
+  assert.equal(total.categories.find((category) => category.category === 'Advocacy').clients, 1)
+  assert.equal(groups.find((group) => group.staff === 'Alex').clients, 1)
+  assert.equal(groups.find((group) => group.staff === 'Sam').clients, 2)
+  assert.equal(groups.at(-1).clients, 0)
+  assert.deepEqual(summarizeServiceDrilldown([]), { count: 0, hours: 0, clients: 0, categories: [] })
+})
+
+test('Staff not recorded sorts last even after staff names beginning with Z', () => {
+  const groups = groupServiceDrilldown([row({ staff: ' ' }), row({ id: 's2', staff: 'Zoe' }), row({ id: 's3', staff: 'Alex' }), row({ id: 's4', staff: '' })])
+  assert.deepEqual(groups.map((group) => group.staff), ['Alex', 'Zoe', 'Staff not recorded'])
+  assert.equal(groups.at(-1).count, 2)
+})
+
+test('Category summaries follow the selected program scope and do not sum overlapping client counts', () => {
+  const rows = [row({ clientId: 'c1' }), row({ id: 's2', recordId: 'SV-2', clientId: 'c1', program: 'DV Outreach', category: 'Advocacy' }), row({ id: 's3', recordId: 'SV-3', clientId: 'c2', program: 'Other' })]
+  const scope = { staffName: 'Alex', canViewTeam: true, programs: ['DV Shelter', 'DV Outreach'] }
+  assert.equal(summarizeServiceDrilldown(scopeServiceDrilldown(rows, scope)).clients, 1)
+  const selected = summarizeServiceDrilldown(scopeServiceDrilldown(rows, scope, 'DV Outreach'))
+  assert.equal(selected.count, 1)
+  assert.deepEqual(selected.categories.map((category) => category.category), ['Advocacy'])
 })
 
 test('Team loader includes colleagues, keeps program restriction, and no-access scope makes no reads', async () => {

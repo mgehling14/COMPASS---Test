@@ -6448,12 +6448,12 @@ useEffect(() => {
     void openClientProfileDetail(row.clientId, row.clientRecordId)
     return true
   }
-  function openRosterProgramRecord(row: ActiveRosterRow): boolean {
+  function openRosterProgramRecord(row: Pick<ActiveRosterRow, 'enrollmentId' | 'enrollmentRecordId'>): boolean {
     if (!selectedHub || !canAccessClientFormAction('Program Enrollment', 'view')) return false
     setSelectedAppNav('programs'); setSelectedHubPages((current) => ({ ...current, [selectedHub.id]: 'search' }))
     void openProgramEnrollmentDetail(row.enrollmentId, row.enrollmentRecordId, true); return true
   }
-  function openRosterServiceRecord(row: ActiveRosterRow): boolean {
+  function openRosterServiceRecord(row: Pick<ActiveRosterRow, 'serviceId' | 'serviceRecordId'>): boolean {
     if (!selectedHub || !canAccessClientFormAction('Services', 'view')) return false
     setSelectedAppNav('programs'); setSelectedHubPages((current) => ({ ...current, [selectedHub.id]: 'search' }))
     void openServicesDetail(row.serviceId, row.serviceRecordId, true, true); return true
