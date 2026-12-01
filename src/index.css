@@ -4868,5 +4868,14 @@ h5 {
 .impact-roster-table td { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; }
 .impact-roster-record-link { border: 0; padding: 0; background: transparent; color: var(--accent-strong); font: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
 .impact-roster-record-link:hover { text-decoration-thickness: 2px; }
+.impact-service-groups { display: grid; gap: .65rem; }
+.impact-service-staff, .impact-service-category { border: 1px solid var(--line); border-radius: .5rem; min-width: 0; }
+.impact-service-staff > summary, .impact-service-category > summary { padding: .8rem; cursor: pointer; }
+.impact-service-staff > summary span, .impact-service-category > summary span { display: inline-block; margin-left: 1rem; font-size: .85rem; }
+.impact-service-categories { padding: 0 .75rem .75rem; display: grid; gap: .5rem; }
+.impact-service-category > .impact-roster-table-wrap { border: 0; border-top: 1px solid var(--line); }
+.impact-service-table td { max-width: none; overflow: visible; text-overflow: clip; }
+.impact-service-table td.impact-service-notes { min-width: 20rem; max-width: 32rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.impact-service-totals { font-weight: 650; }
 .impact-roster-record-link:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; border-radius: 2px; }
 @media (max-width: 680px) { .impact-roster-toolbar { align-items: stretch; flex-direction: column; } .impact-roster-program-filter { min-width: 0; } }

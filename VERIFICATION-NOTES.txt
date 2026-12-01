@@ -36,6 +36,14 @@ Michaela integration and confirmation update — November 20, 2026 (America/Phoe
 - power.config.json showed a working-tree status marker but its content hash matched the index; it was excluded from the checkpoint. Backups and UPDATE-OTHER-DEVELOPERS-PROMPT.txt were excluded.
 - No GitHub push or PAC deployment has been made in this follow-up. The active PAC organization and shared deployment queue remain unverified; this request is for Git synchronization, not a Sandbox deployment.
 
+Service Drilldown checkpoint — December 1, 2026 (America/Phoenix)
+- Michaela's dev/michaela/impact-management branch fetched and fast-forwarded from 43ec4f6 to shared main fb5efe2, retaining the incoming Wave 2 operations and household validation changes. No merge conflicts occurred. Existing configuration edits, backup files and developer prompts were preserved.
+- Added a collapsed Service Drilldown section below Active Client Roster. Staff groups expand to service category groups and individual rows with the 13 requested columns. Both group levels show service counts and hours; report totals reflect the selected program and period.
+- The existing week/month/quarter/October fiscal-year controls apply by date of service. Program choices use the same authorized scope as Active Client Roster. Existing supervisory/manager/director work visibility and role administration enable team rows within that scope; staff see only records matching their COMPASS creator name. Ended enrollments are included for historical service reporting; archived records remain excluded. Service Detail uses Additional Service Detail, including its Other text.
+- Added regression coverage for staff/team access, no-access behavior, program selection, duplicate records, group totals, fractional hours, notes, historical enrollments, query filters, and client/enrollment joins.
+- Validation: npm.cmd run build passed; npm.cmd run lint passed with warnings in unchanged code; 53 tests passed across serviceDrilldown, impactMetrics, wave2Operations and wave2Profile. Build warnings concern bundle sizes and the existing mixed static/dynamic messages import. The preserved local lint script excludes src/generated, consistent with the earlier documented generated-service parser issue; that small validation adjustment is included with this checkpoint. PowerShell blocks npm.ps1, so commands used npm.cmd without changing execution policy.
+- No live Dataverse or authenticated browser verification was performed. No GitHub push or PAC deployment was requested or performed; this implementation remains local pending the user's publication instruction. Shared publisher setup remains a prerequisite from the existing team policy when deployment is requested.
+
 References
 https://git-scm.com/docs/git-push
 https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/code

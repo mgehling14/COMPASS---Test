@@ -25,7 +25,7 @@ const cleanId = (value: unknown) => String(value || '').replace(/[{}]/g, '').tri
 const getLabel = (row: Record<string, any>, field: string) => String(row[`${field}@OData.Community.Display.V1.FormattedValue`] ?? row[field] ?? '').trim()
 
 
-async function readRows(table: string, query: Record<string, unknown>, signal: AbortSignal) {
+export async function readImpactRows(table: string, query: Record<string, unknown>, signal: AbortSignal) {
   const org = organization(), runtime = !isLocal(), token = runtime ? getAuthToken() : await ensureAuthToken()
   if (!runtime && !token) throw new Error('Dataverse sign-in is required to load My Impact.')
   const rows = await readDataverseRecordPages(org, table, query, runtime, async (parameters, nextUrl) => {
@@ -45,6 +45,8 @@ async function readRows(table: string, query: Record<string, unknown>, signal: A
   signal.throwIfAborted()
   return rows
 }
+
+const readRows = readImpactRows
 
 function chunks<T>(values: T[], size = 30) { const result: T[][] = []; for (let i = 0; i < values.length; i += size) result.push(values.slice(i, i + size)); return result }
 function idsFilter(field: string, ids: string[]) { return ids.map((id) => `${field} eq ${id}`).join(' or ') }

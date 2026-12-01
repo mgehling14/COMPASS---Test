@@ -1,0 +1,91 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import ts from 'typescript'
+import { groupServiceDrilldown, scopeServiceDrilldown } from './serviceDrilldownModel.ts'
+import { impactPeriodRange } from './impactMath.ts'
+
+const row = (overrides = {}) => ({ id: 's1', recordId: 'SV-1', staff: 'Alex', program: 'DV Shelter', category: 'Housing', minutes: 60, date: '2026-12-01', clientName: 'Client', ...overrides })
+
+test('Staff scope excludes colleagues, unauthorized programs, and duplicate records; missing identity fails closed', () => {
+  const rows = [row(), row({ id: 'copy' }), row({ id: 's2', recordId: 'SV-2', staff: 'Sam' }), row({ id: 's3', recordId: 'SV-3', program: 'Other' })]
+  assert.equal(scopeServiceDrilldown(rows, { staffName: ' alex ', canViewTeam: false, programs: ['DV Shelter'] }).length, 1)
+  assert.deepEqual(scopeServiceDrilldown(rows, { staffName: '', canViewTeam: false, programs: ['DV Shelter'] }), [])
+  assert.deepEqual(scopeServiceDrilldown(rows, { staffName: 'Alex', canViewTeam: true, programs: [] }), [])
+})
+
+test('Managers see all creators within authorized and selected programs', () => {
+  const rows = [row(), row({ id: 's2', recordId: 'SV-2', staff: 'Sam' }), row({ id: 's3', recordId: 'SV-3', program: 'DV Outreach' }), row({ id: 's4', recordId: 'SV-4', program: 'Other' })]
+  const scope = { staffName: 'Manager', canViewTeam: true, programs: ['DV Shelter', 'DV Outreach'] }
+  assert.equal(scopeServiceDrilldown(rows, scope).length, 3)
+  assert.deepEqual(scopeServiceDrilldown(rows, scope, 'dv outreach').map((item) => item.id), ['s3'])
+})
+
+test('Staff and category counts reconcile with fractional hours and preserve full service notes', () => {
+  const notes = 'First line\nSecond line with details'
+  const groups = groupServiceDrilldown([row({ notes }), row({ id: 's2', recordId: 'SV-2', staff: 'alex', minutes: 15 }), row({ id: 's3', recordId: 'SV-3', category: 'Advocacy', minutes: 30 }), row({ id: 's4', recordId: 'SV-4', staff: 'Sam', minutes: -20 })])
+  assert.equal(groups.length, 2)
+  assert.equal(groups[0].count, 3)
+  assert.equal(groups[0].hours, 1.75)
+  assert.equal(groups[0].categories.reduce((sum, category) => sum + category.count, 0), 3)
+  assert.equal(groups[0].categories.find((category) => category.category === 'Housing').hours, 1.25)
+  assert.equal(groups[0].categories.find((category) => category.category === 'Housing').rows[0].notes, notes)
+  assert.equal(groups[1].hours, 0)
+})
+
+function loaderHarness() {
+  const queries = []
+  const { from } = impactPeriodRange('month')
+  const enrollment = { cmps_programenrollment1id: 'e1', cmps_program: 125570000, cmps_servicestartdate: '2025-01-01', cmps_serviceenddate: '2026-11-30', _cmps_clientid_value: 'c1' }
+  const service = { cmps_servicesid: 's1', cmps_recordid: 'SV-1', cmps_createdby: 'Alex', cmps_dateofservice: from, cmps_minutes: 45, cmps_servicecategory: 125570000, cmps_service: 125570000, cmps_additionalservicedetail: 125570009, cmps_additionalservicedetailother: 'Custom detail', cmps_funder: 125570000, cmps_servicenotes: 'Notes', _cmps_programenrollment_value: 'e1' }
+  const mocks = {
+    './impactMetrics': {
+      readImpactRows: async (table, query) => {
+        queries.push({ table, query })
+        return table === 'cmps_programenrollment1s' ? [enrollment, { ...enrollment, cmps_programenrollment1id: 'unauthorized', cmps_program: 125570001 }] : [service, { ...service, cmps_servicesid: 'copy' }, { ...service, cmps_servicesid: 'other', cmps_recordid: 'SV-2', cmps_createdby: 'Sam' }, { ...service, cmps_servicesid: 'archived', cmps_recordid: 'SV-3', cmps_isarchived: 125570000 }]
+      },
+      loadImpactClientDetails: async () => [{ id: 'c1', recordId: 'CP-1', name: 'Client Name' }],
+    },
+    './impactMath': { impactPeriodRange },
+    './impactLoadCache': { readSharedCachedImpact: (_cache, _key, signal, load) => load(signal) },
+    './archive': { excludeArchived: (filter) => `(${filter}) and cmps_isarchived ne 125570000` },
+    './programEnrollment': { PROGRAM_ENROLLMENT_FIELDS: [{ field: 'cmps_program', options: ['DV Shelter', 'DV Outreach'] }] },
+    './services': { SERVICE_CATEGORY_OPTIONS: ['Housing'], SERVICE_OPTIONS: ['Shelter'], SERVICE_ADDITIONAL_DETAIL_CHOICES: [{ value: 125570009, label: 'Other' }], FUNDER_OPTIONS: ['Grant'] },
+    './serviceDrilldownModel': { scopeServiceDrilldown },
+  }
+  const source = readFileSync(new URL('./serviceDrilldown.ts', import.meta.url), 'utf8')
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText
+  const exports = {}
+  new Function('require', 'exports', compiled)((name) => { assert.ok(mocks[name], `Unexpected dependency ${name}`); return mocks[name] }, exports)
+  return { load: exports.loadServiceDrilldown, queries }
+}
+
+test('Loader applies program, service date and creator filters and includes ended enrollments', async () => {
+  const { load, queries } = loaderHarness()
+  const rows = await load({ staffName: 'Alex', canViewTeam: false, programs: ['DV Shelter'] }, 'month', new AbortController().signal)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].clientRecordId, 'CP-1')
+  assert.equal(rows[0].clientName, 'Client Name')
+  assert.equal(rows[0].programEndDate, '2026-11-30')
+  assert.equal(rows[0].serviceDetail, 'Custom detail')
+  assert.equal(rows[0].funder, 'Grant')
+  assert.equal(rows[0].minutes, 45)
+  assert.match(queries[0].query.$filter, /cmps_program eq 125570000/)
+  assert.doesNotMatch(queries[0].query.$filter, /cmps_serviceenddate eq null/)
+  assert.match(queries[1].query.$filter, /cmps_createdby eq 'Alex'/)
+  const { from, toExclusive } = impactPeriodRange('month')
+  assert.ok(queries[1].query.$filter.includes(`cmps_dateofservice ge ${from}`))
+  assert.ok(queries[1].query.$filter.includes(`cmps_dateofservice lt ${toExclusive}`))
+  assert.doesNotMatch(queries[1].query.$filter, /unauthorized/)
+})
+
+test('Team loader includes colleagues, keeps program restriction, and no-access scope makes no reads', async () => {
+  const { load, queries } = loaderHarness()
+  const signal = new AbortController().signal
+  assert.deepEqual(await load({ staffName: 'Manager', canViewTeam: true, programs: [] }, 'month', signal), [])
+  assert.equal(queries.length, 0)
+  const rows = await load({ staffName: 'Manager', canViewTeam: true, programs: ['DV Shelter'] }, 'month', signal)
+  assert.deepEqual(rows.map((item) => item.staff), ['Alex', 'Sam'])
+  assert.doesNotMatch(queries[1].query.$filter, /cmps_createdby eq/)
+  assert.match(queries[1].query.$filter, /_cmps_programenrollment_value eq e1/)
+})
