@@ -2822,6 +2822,14 @@ function AppWorkspace({ previewSession, onStartPreview, previewBusy, initialPrev
     currentStaffEntries.flatMap((entry) => entry.roleNames),
     user.rawRole || user.role,
   ), [currentStaffEntries, user.rawRole, user.role])
+  const impactReportRole = canAccessRoleAdmin ? 'admin' : currentWorkHierarchyLevel
+  const impactAllowedStaff = useMemo(() => {
+    if (impactReportRole === 'admin' || impactReportRole === 'director' || impactReportRole === 'manager') return undefined
+    const own = String(user.name || user.email || '').trim()
+    if (impactReportRole === 'staff') return [own]
+    const programs = new Set(currentStaffEntries.flatMap((entry) => [...getStaffProgramKeys(entry)]))
+    return [...new Set([own, ...staffDirectoryEntries.filter((entry) => getWorkHierarchyLevel(entry.roleNames) === 'staff' && [...getStaffProgramKeys(entry)].some((program) => programs.has(program))).map((entry) => entry.name).filter(Boolean)])]
+  }, [impactReportRole, user.name, user.email, currentStaffEntries, staffDirectoryEntries])
   const canViewAllWork = currentWorkHierarchyLevel !== 'staff'
   const canViewStaffApprovals = currentWorkHierarchyLevel === 'manager' || currentWorkHierarchyLevel === 'director'
 
@@ -3464,12 +3472,12 @@ useEffect(() => {
   }, [])
 
   useEffect(() => {
-    if (!canViewReports || isUserPreview) return
+    if (!canViewReports || isUserPreview || impactReportRole === 'manager' || impactReportRole === 'director') return
     const staffName = String(user.name || user.email || '').trim()
     if (!staffName) return
     // Start after the app shell mounts; this request never blocks navigation or first paint.
     void prefetchStaffImpact(staffName).catch(() => {})
-  }, [canViewReports, isUserPreview, user.name, user.email])
+  }, [canViewReports, isUserPreview, user.name, user.email, impactReportRole])
 
   useEffect(() => {
     if (!activeFormSession) {
@@ -10970,12 +10978,14 @@ useEffect(() => {
             ) : (
               <>
                 <ImpactManagementPanel
+                  reportRole={impactReportRole}
+                  allowedStaff={impactAllowedStaff}
                   staffName={String(user.name || user.email || '').trim()}
                   canViewTeamServices={canViewAllWork || canAccessRoleAdmin}
-                  canViewProgramImpact={canViewStaffApprovals || canAccessRoleAdmin}
+                  canViewProgramImpact={impactReportRole !== 'staff'}
                   programsLoading={roleProfilesLoading}
                   programsError={roleProfilesError}
-                  authorizedPrograms={impactAuthorizedPrograms}
+                  authorizedPrograms={impactReportRole === 'director' ? PROGRAM_ENROLLMENT_FIELDS.find((field) => field.field === 'cmps_program')?.options || [] : impactAuthorizedPrograms}
                   onOpenService={openImpactServiceRecord}
                   onOpenHelpline={openImpactHelplineRecord}
                   onOpenClient={openImpactClientRecord}

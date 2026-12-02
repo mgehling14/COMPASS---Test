@@ -3,13 +3,14 @@ import type { ImpactServiceRecord } from './impactMath'
 export type ServiceDrilldownRow = ImpactServiceRecord & {
   staff: string; enrollmentRecordId: string; programStartDate: string; programEndDate: string; serviceDetail: string; funder: string; notes: string; referralDestination?: string
 }
-export type ServiceDrilldownScope = { staffName: string; canViewTeam: boolean; programs: string[] }
+export type ServiceDrilldownScope = { staffName: string; canViewTeam: boolean; programs: string[]; allowedStaff?: string[] }
 const normalize = (value: string) => value.trim().toLocaleLowerCase()
 
 export function scopeServiceDrilldown(rows: ServiceDrilldownRow[], scope: ServiceDrilldownScope, selectedProgram = 'all') {
   const allowed = new Set(scope.programs.map(normalize))
   return [...new Map(rows.filter((row) => allowed.has(normalize(row.program))
     && (selectedProgram === 'all' || normalize(row.program) === normalize(selectedProgram))
+    && (scope.allowedStaff === undefined || scope.allowedStaff.some((name) => normalize(name) === normalize(row.staff)))
     && (scope.canViewTeam || !!normalize(scope.staffName) && normalize(row.staff) === normalize(scope.staffName)))
     .map((row) => [row.recordId || row.id, row])).values()]
 }

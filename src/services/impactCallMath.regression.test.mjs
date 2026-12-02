@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import ts from 'typescript'
 import * as calls from './impactCallMath.ts'
+import * as access from './impactAccess.ts'
 
 const service = (overrides = {}) => ({ id: 's1', recordId: 'SV-1', date: '2026-12-01', program: 'REACH Center', contactMethod: 'Phone', clientId: 'c1', clientRecordId: 'CP-1', clientName: 'Example', enrollmentId: 'e1', category: 'Resource Navigation', service: 'Support', minutes: 30, ...overrides })
 test('REACH deduplicates PHONE services per client/date across staff, services and enrollments while retaining all contributing records', () => {
@@ -20,12 +21,12 @@ test('Only REACH phone services with a linked client/date count; numeric Phone a
   assert.equal(result.length, 2)
   assert.equal(result.find((row) => row.clientId === 'c1').services.length, 2)
 })
-test('Legacy REACH/SV Helpline rows are excluded while other programs preserve distinct Helpline records', () => {
+test('Transition-year REACH/SV Helpline rows are retained while other programs preserve distinct Helpline records', () => {
   const helpline = (overrides = {}) => ({ id: 'h1', recordId: 'HL-1', program: 'Autumn House', date: '2026-12-01', contactType: 'Phone Call', clientId: 'c1', ...overrides })
   const result = calls.combineImpactCalls([service()], [helpline(), helpline({ id: 'copy' }), helpline({ id: 'h2', recordId: 'HL-2', program: 'DV Outreach' }), helpline({ id: 'legacy', recordId: 'HL-LEGACY', program: 'SV Helpline' }), helpline({ id: 'reach', recordId: 'HL-REACH', program: 'REACH Center' }), helpline({ id: 'numeric', recordId: 'HL-RAW', program: '125570005' })])
-  assert.equal(result.length, 3)
+  assert.equal(result.length, 6)
   assert.equal(result.filter((row) => row.source === 'reach-service').length, 1)
-  assert.deepEqual(result.filter((row) => row.source !== 'reach-service').map((row) => row.recordId), ['HL-1', 'HL-2'])
+  assert.deepEqual(result.filter((row) => row.source !== 'reach-service').map((row) => row.recordId), ['HL-1', 'HL-2', 'HL-LEGACY', 'HL-REACH', 'HL-RAW'])
 })
 
 const require = createRequire(import.meta.url)
@@ -46,9 +47,9 @@ test('My Impact waits for enrollment links, then applies the same REACH client/d
   const mocks = {
     react: { ...React, useState: (initial) => { const index = stateIndex++; states[index] = initial; return [initial, (update) => { states[index] = typeof update === 'function' ? update(states[index]) : update }] }, useEffect: (effect) => effects.push(effect), useMemo: (read) => read() },
     './impactMetrics': { loadStaffImpact: async () => initial, loadImpactEnrollmentDetails: () => pending, loadImpactClientDetails: async () => [] },
-    './services': { prefetchServicesDetailRecords: () => {} }, './helpline': { prefetchHelplineDetailRecords: () => {} }, './clientProfile': { prefetchClientProfileDetailRecords: () => {} }, './impactCallMath': calls,
+    './services': { prefetchServicesDetailRecords: () => {} }, './helpline': { prefetchHelplineDetailRecords: () => {} }, './clientProfile': { prefetchClientProfileDetailRecords: () => {} }, './impactCallMath': calls, './impactAccess': access,
   }
-  for (const name of ['ActiveClientRosterPanel', 'ServiceDrilldownPanel', 'ProgramImpactPanel', 'DivisionImpactPanel', 'ImpactPie', 'ImpactCallRecords']) mocks[`./${name}`] = { __esModule: true, default: () => null }
+  for (const name of ['ActiveClientRosterPanel', 'ServiceDrilldownPanel', 'ProgramImpactPanel', 'DivisionImpactPanel', 'ImpactPie', 'ImpactCallRecords', 'ImpactPdfButton']) mocks[`./${name}`] = { __esModule: true, default: () => null }
   const Panel = component('./ImpactManagementPanel.tsx', mocks)
   Panel({ staffName: 'Alex', authorizedPrograms: ['REACH Center'], canViewProgramImpact: false })
   effects[0]()
@@ -58,9 +59,9 @@ test('My Impact waits for enrollment links, then applies the same REACH client/d
   resolveLinks([{ id: 'e1', clientId: 'c1', program: 'REACH Center' }])
   await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
   assert.equal(states[1].callCountReady, true)
-  assert.equal(states[1].calls.length, 1)
-  assert.equal(states[1].calls[0].source, 'reach-service')
-  assert.equal(states[1].calls[0].services[0].id, 's1')
+  assert.equal(states[1].calls.length, 2)
+  assert.equal(states[1].calls[1].source, 'reach-service')
+  assert.equal(states[1].calls[1].services[0].id, 's1')
 })
 test('My Impact REACH call drilldown opens Services and never misroutes to Helpline', () => {
   const List = component('./ImpactCallRecords.tsx', {}), opened = [], closed = []

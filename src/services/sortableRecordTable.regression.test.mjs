@@ -64,18 +64,17 @@ test('Record links pass the exact client, enrollment and service identities to e
   for (const button of elements(tree).filter((element) => element.type === 'button' && element.props.title?.startsWith('Open '))) button.props.onClick()
   assert.deepEqual(opened, [['client', 'c1', 'CP-1'], ['client', 'c1', 'CP-1'], ['enrollment', 'e1', 'PE-1'], ['service', 's1', 'SV-1']])
 })
-test('Notes start collapsed and expand as escaped text in a separate full-span row', () => {
+test('Notes start visible and wrap in their row; users can collapse them', () => {
   const props = { rows: [service], label: 'Services', onOpenClient: () => true, onOpenProgramEnrollment: () => true, onOpenService: () => true }
-  const collapsed = recordTable().component(props)
-  const collapsedHtml = renderToStaticMarkup(collapsed)
+  const expandedHtml = renderToStaticMarkup(recordTable().component(props))
+  assert.match(expandedHtml, /Collapse notes/)
+  assert.match(expandedHtml, /aria-expanded="true"/)
+  assert.match(expandedHtml, /impact-inline-notes/)
+  assert.match(expandedHtml, /First line\nSecond line &lt;script&gt;not executed&lt;\/script&gt;/)
+  assert.doesNotMatch(expandedHtml, /<script>/)
+  const collapsedHtml = renderToStaticMarkup(recordTable(new Set(['s1'])).component(props))
   assert.match(collapsedHtml, /Show notes/)
   assert.match(collapsedHtml, /aria-expanded="false"/)
-  assert.doesNotMatch(collapsedHtml, /impact-service-note-content/)
-  const expanded = recordTable(new Set(['s1'])).component(props)
-  const expandedHtml = renderToStaticMarkup(expanded)
-  assert.match(expandedHtml, /aria-expanded="true"/)
-  assert.match(expandedHtml, /colSpan="13"/i)
-  assert.match(expandedHtml, /First line\nSecond line &lt;script&gt;not executed&lt;\/script&gt;/)
-  assert.match(expandedHtml, /--impact-service-viewport-width:640px/)
-  assert.doesNotMatch(expandedHtml, /<script>/)
+  assert.doesNotMatch(collapsedHtml, /impact-inline-notes/)
+
 })

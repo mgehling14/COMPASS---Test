@@ -32,8 +32,9 @@ export async function loadServiceDrilldown(scope: ServiceDrilldownScope, range: 
   const { from, toExclusive } = serviceDrilldownDateBounds(range)
   const permitted = programs.filter((program) => scope.programs.some((value) => value.trim().toLowerCase() === program.toLowerCase()))
   if (!permitted.length) return Promise.resolve([])
+  if (scope.allowedStaff?.length === 0) return []
   if (!scope.canViewTeam && !scope.staffName.trim()) return Promise.reject(new Error('Your COMPASS display name is required to match your service records.'))
-  const key = JSON.stringify([scope.staffName.trim().toLowerCase(), scope.canViewTeam, [...permitted].sort(), from, toExclusive])
+  const key = JSON.stringify([scope.staffName.trim().toLowerCase(), scope.canViewTeam, [...permitted].sort(), from, toExclusive, scope.allowedStaff])
   return readSharedCachedImpact(cache, key, signal, async (requestSignal) => {
     // Include ended enrollments: this report is scoped by service date, not active enrollment status.
     const enrollments = await readImpactRows('cmps_programenrollment1s', {
@@ -42,9 +43,9 @@ export async function loadServiceDrilldown(scope: ServiceDrilldownScope, range: 
     }, requestSignal)
     const allowed = new Set(permitted.map((program) => program.toLowerCase()))
     const byEnrollment = new Map(enrollments.filter((row) => Number(row.cmps_isarchived) !== 125570000 && allowed.has(label(row, 'cmps_program', programs).toLowerCase())).map((row) => [id(row.cmps_programenrollment1id), row]))
-    const staffFilter = scope.canViewTeam ? '' : ` and cmps_createdby eq '${scope.staffName.trim().replaceAll("'", "''")}'`
+    const staffFilter = scope.allowedStaff !== undefined ? (scope.allowedStaff.length ? ` and (${scope.allowedStaff.map((name) => `cmps_createdby eq '${name.trim().replaceAll("'", "''")}'`).join(' or ')})` : ' and false') : scope.canViewTeam ? '' : ` and cmps_createdby eq '${scope.staffName.trim().replaceAll("'", "''")}'`
     const services = await readChunks([...byEnrollment.keys()].filter(Boolean), (ids) => readImpactRows('cmps_serviceses', {
-      '$select': 'cmps_servicesid,cmps_recordid,cmps_createdby,cmps_dateofservice,cmps_minutes,cmps_servicecategory,cmps_service,cmps_additionalservicedetail,cmps_additionalservicedetailother,cmps_wheredidyourefer,cmps_wheredidyoureferother,cmps_meetingmode,cmps_funder,cmps_servicenotes,_cmps_programenrollment_value,cmps_isarchived',
+      '$select': 'cmps_servicesid,cmps_recordid,cmps_createdby,cmps_dateofservice,cmps_minutes,cmps_servicecategory,cmps_service,cmps_additionalservicedetail,cmps_additionalservicedetailother,cmps_wheredidyourefer,cmps_wheredidyoureferother,cmps_meetingmode,cmps_time,cmps_funder,cmps_servicenotes,_cmps_programenrollment_value,cmps_isarchived',
       '$filter': excludeArchived(`(${ids.map((value) => `_cmps_programenrollment_value eq ${value}`).join(' or ')}) and cmps_dateofservice ge ${from} and cmps_dateofservice lt ${toExclusive}${staffFilter}`),
       '$orderby': 'cmps_dateofservice desc',
     }, requestSignal))
@@ -56,7 +57,7 @@ export async function loadServiceDrilldown(scope: ServiceDrilldownScope, range: 
         id: id(row.cmps_servicesid), recordId: text(row.cmps_recordid), staff: text(row.cmps_createdby), date: date(row.cmps_dateofservice),
         category: label(row, 'cmps_servicecategory', SERVICE_CATEGORY_OPTIONS) || 'Uncategorized', service: label(row, 'cmps_service', SERVICE_OPTIONS) || 'Unspecified',
         serviceDetail: detail === 'Other' ? text(row.cmps_additionalservicedetailother) || detail : detail,
-        contactMethod: label(row, 'cmps_meetingmode', MEETING_MODE_OPTIONS),
+        contactMethod: label(row, 'cmps_meetingmode', MEETING_MODE_OPTIONS), serviceTime: text(row.cmps_time),
         referralDestination: label(row, 'cmps_wheredidyourefer', WHERE_DID_YOU_REFER_OPTIONS) === 'Other' ? text(row.cmps_wheredidyoureferother) || 'Other' : label(row, 'cmps_wheredidyourefer', WHERE_DID_YOU_REFER_OPTIONS),
         funder: label(row, 'cmps_funder', FUNDER_OPTIONS), notes: text(row.cmps_servicenotes), minutes: Math.max(0, Number(row.cmps_minutes) || 0),
         enrollmentId, enrollmentRecordId: text(enrollment?.cmps_recordid), clientId: id(enrollment?._cmps_clientid_value), clientRecordId: '', clientName: '', program: label(enrollment || {}, 'cmps_program', programs),

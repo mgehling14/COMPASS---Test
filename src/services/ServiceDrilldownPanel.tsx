@@ -3,15 +3,20 @@ import { defaultServiceDrilldownDates } from './serviceDrilldownDates'
 import ServiceDrilldownDateFilter from './ServiceDrilldownDateFilter'
 import { loadServiceDrilldown } from './serviceDrilldown'
 import { groupServiceDrilldown, scopeServiceDrilldown, summarizeServiceDrilldown, type ServiceDrilldownRow } from './serviceDrilldownModel'
+import ImpactStaffFilter from './ImpactStaffFilter'
+import { exportServiceWorkbook } from './impactWorkbook'
 import SortableRecordTable from './SortableRecordTable'
 import ServiceDrilldownTable, { type ServiceDrilldownRecordActions } from './ServiceDrilldownTable'
 
 type Props = ServiceDrilldownRecordActions & {
-  staffName: string; canViewTeam: boolean; authorizedPrograms: string[]
+  allowedStaff?: string[]; staffName: string; canViewTeam: boolean; authorizedPrograms: string[]
   programsLoading: boolean; programsError: string
 }
 const hours = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 2 })
-export default function ServiceDrilldownPanel({ staffName, canViewTeam, authorizedPrograms, programsLoading, programsError, onOpenClient, onOpenProgramEnrollment, onOpenService }: Props) {
+export default function ServiceDrilldownPanel({ allowedStaff, staffName, canViewTeam, authorizedPrograms, programsLoading, programsError, onOpenClient, onOpenProgramEnrollment, onOpenService }: Props) {
+  const [selectedStaff, setSelectedStaff] = useState<string[] | null>(null)
+  const [exportError, setExportError] = useState('')
+  const staffKey = JSON.stringify(allowedStaff)
   const [expanded, setExpanded] = useState(false)
   const [selectedProgram, setSelectedProgram] = useState('all')
   const [dateRange, setDateRange] = useState(defaultServiceDrilldownDates)
@@ -19,22 +24,24 @@ export default function ServiceDrilldownPanel({ staffName, canViewTeam, authoriz
   const [result, setResult] = useState<{ key: string; rows: ServiceDrilldownRow[] } | null>(null)
   const [error, setError] = useState<{ key: string; message: string } | null>(null)
   const scopeKey = [...new Set(authorizedPrograms)].sort().join('|')
-  const requestKey = JSON.stringify([staffName, canViewTeam, scopeKey, startDate, endDate])
+  const requestKey = JSON.stringify([staffName, canViewTeam, scopeKey, startDate, endDate, staffKey])
   const accessReady = !programsLoading && !programsError && !!scopeKey
   useEffect(() => {
     if (!expanded || !accessReady) return
     const controller = new AbortController()
     setResult(null); setError(null)
-    void loadServiceDrilldown({ staffName, canViewTeam, programs: scopeKey.split('|') }, { startDate, endDate }, controller.signal).then((rows) => {
+    void loadServiceDrilldown({ staffName, canViewTeam, allowedStaff, programs: scopeKey.split('|') }, { startDate, endDate }, controller.signal).then((rows) => {
       if (!controller.signal.aborted) setResult({ key: requestKey, rows })
     }).catch((reason) => {
       if (!controller.signal.aborted) setError({ key: requestKey, message: String((reason as Error)?.message || reason) })
     })
     return () => controller.abort()
-  }, [expanded, accessReady, staffName, canViewTeam, scopeKey, startDate, endDate, requestKey])
+  }, [expanded, accessReady, staffName, canViewTeam, scopeKey, startDate, endDate, requestKey, staffKey, allowedStaff])
   const programs = useMemo(() => scopeKey ? scopeKey.split('|') : [], [scopeKey])
   const effectiveProgram = programs.includes(selectedProgram) ? selectedProgram : 'all'
-  const rows = useMemo(() => result?.key === requestKey && accessReady ? scopeServiceDrilldown(result.rows, { staffName, canViewTeam, programs }, effectiveProgram) : [], [result, requestKey, accessReady, staffName, canViewTeam, programs, effectiveProgram])
+  const programRows = useMemo(() => result?.key === requestKey && accessReady ? scopeServiceDrilldown(result.rows, { staffName, canViewTeam, allowedStaff, programs }, effectiveProgram) : [], [result, requestKey, accessReady, staffName, canViewTeam, programs, effectiveProgram, allowedStaff])
+  const staffOptions = [...new Set(programRows.map((row) => row.staff))].sort()
+  const rows = programRows.filter((row) => selectedStaff === null || selectedStaff.includes(row.staff))
   const groups = useMemo(() => groupServiceDrilldown(rows), [rows])
   const summary = useMemo(() => summarizeServiceDrilldown(rows), [rows])
   const loaded = accessReady && result?.key === requestKey
@@ -44,8 +51,11 @@ export default function ServiceDrilldownPanel({ staffName, canViewTeam, authoriz
     <div className="impact-roster-content">
       <div className="impact-roster-toolbar">
         <p className="hint">{canViewTeam ? 'Service activity for staff in your authorized programs.' : 'Service records created by you in your authorized programs.'} Expand staff, then a service category to see records.</p>
-        <label className="impact-roster-program-filter"><span>Program</span><select value={effectiveProgram} onChange={(event) => setSelectedProgram(event.target.value)} disabled={!programs.length || !accessReady}><option value="all">All programs available to your role</option>{programs.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
+        <label className="impact-roster-program-filter"><span>Program</span><select value={effectiveProgram} onChange={(event) => { setSelectedProgram(event.target.value); setSelectedStaff(null) }} disabled={!programs.length || !accessReady}><option value="all">All programs available to your role</option>{programs.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
       </div>
+      {canViewTeam ? <ImpactStaffFilter options={staffOptions} selected={selectedStaff} onChange={setSelectedStaff} /> : null}
+      <button type="button" className="secondary" disabled={!loaded} onClick={() => { setExportError(''); void exportServiceWorkbook(rows).catch((reason) => setExportError(String(reason))) }}>Export Excel</button>
+      {exportError ? <p role="alert" className="error">{exportError}</p> : null}
       <ServiceDrilldownDateFilter value={dateRange} onApply={setDateRange} disabled={!accessReady} />
       <p className="hint">Reporting dates: <time dateTime={startDate}>{startDate}</time> through <time dateTime={endDate}>{endDate}</time> (inclusive).</p>
       {programsLoading ? <p className="hint" role="status">Loading your program access…</p> : programsError ? <p className="error" role="alert">Program access could not be loaded. {programsError}</p> : !scopeKey ? <p className="hint">No program access is assigned to your current role.</p> : null}

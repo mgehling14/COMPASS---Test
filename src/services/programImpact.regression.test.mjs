@@ -28,10 +28,10 @@ test('Unknown demographics are explicit and age is evaluated at period end, capp
   assert.equal(summarizeProgramImpact(data()).asOf, '2026-11-30')
 })
 test('Age bands are disjoint at birthdays 18, 50 and 51; invalid and future DOBs stay unknown', () => {
-  assert.equal(programImpactAge('2008-12-02', '2026-12-01'), 'Children (under 18)')
-  assert.equal(programImpactAge('2008-12-01', '2026-12-01'), 'Adults (18–50)')
-  assert.equal(programImpactAge('1976-12-01', '2026-12-01'), 'Adults (18–50)')
-  assert.equal(programImpactAge('1975-12-01', '2026-12-01'), 'Older adults (over 50)')
+  assert.equal(programImpactAge('2008-12-02', '2026-12-01'), 'Youth (17 and under)')
+  assert.equal(programImpactAge('2008-12-01', '2026-12-01'), 'Adult (18–49)')
+  assert.equal(programImpactAge('1976-12-01', '2026-12-01'), 'Elder Adults (50+)')
+  assert.equal(programImpactAge('1975-12-01', '2026-12-01'), 'Elder Adults (50+)')
   for (const dob of ['', '2026-02-30', '2027-01-01']) assert.equal(programImpactAge(dob, '2026-12-01'), 'Unknown/Not Reported')
 })
 test('Choice decoding supports multi-select numeric/formatted values and retains unmapped values', () => {
@@ -115,28 +115,26 @@ test('Program loader rejects unauthorized programs and missing staff identities 
 test('Program loader uses scoped service range and enrollment classifications, decodes demographics and filters foreign records', async () => {
   const h = loaderHarness(), signal = new AbortController().signal
   const result = await h.load({ staffName: 'Alex', canViewTeam: false, authorizedPrograms: ['Autumn House'] }, 'Autumn House', 'month', signal)
-  assert.deepEqual(h.scopes[0], { scope: { staffName: 'Alex', canViewTeam: false, programs: ['Autumn House'] }, range: { startDate: '2026-11-01', endDate: '2026-11-30' } })
+  assert.deepEqual(h.scopes[0], { scope: { staffName: 'Alex', canViewTeam: false, allowedStaff: undefined, programs: ['Autumn House'] }, range: { startDate: '2026-11-01', endDate: '2026-11-30' } })
   assert.equal(result.clients.length, 1)
   assert.deepEqual(result.clients[0].races, ['White', 'Asian'])
   assert.deepEqual(result.clients[0].classifications, ['Homeless', 'LGBTQ'])
   assert.equal(result.clients[0].enrollments[0].enrollmentRecordId, 'PE-1')
   assert.equal(result.calls.length, 1)
-  assert.equal(result.beds.length, 1)
+  assert.equal(result.beds.length, 0)
   assert.match(h.reads.find((read) => read.table === 'cmps_helplines').query.$filter, /cmps_createdby eq 'Alex'/)
-  const bedFilter = h.reads.find((read) => read.table === 'cmps_bedenrollments').query.$filter
-  assert.match(bedFilter, /cmps_checkoutdate eq null or cmps_checkoutdate ge 2026-11-01/)
-  assert.doesNotMatch(bedFilter, /foreign/)
+  assert.ok(h.reads.every((read) => read.table !== 'cmps_bedenrollments'))
 })
-test('REACH never queries Helpline, REACH and Outreach never query beds, and role scopes cache separately', async () => {
+test('REACH transition queries historical SV Helpline, beds are not queried, and role scopes cache separately', async () => {
   const h = loaderHarness(), signal = new AbortController().signal
   const reach = await h.load({ staffName: 'Alex', canViewTeam: true, authorizedPrograms: ['REACH Center'] }, 'REACH Center', 'month', signal)
   assert.equal(reach.calls.length, 1)
   assert.equal(reach.calls[0].source, 'reach-service')
   assert.deepEqual(reach.calls[0].services.map((row) => row.recordId), ['SV-1', 'SV-2'])
-  assert.ok(h.reads.every((read) => read.table !== 'cmps_helplines'))
+  assert.match(h.reads.find((read) => read.table === 'cmps_helplines').query.$filter, /cmps_program eq 125570005/)
   await h.load({ staffName: 'Alex', canViewTeam: true, authorizedPrograms: ['DV Outreach'] }, 'DV Outreach', 'month', signal)
   assert.ok(h.reads.every((read) => read.table !== 'cmps_bedenrollments'))
-  assert.match(h.reads.find((read) => read.table === 'cmps_helplines').query.$filter, /cmps_program eq 125570001/)
+  assert.ok(h.reads.some((read) => read.table === 'cmps_helplines' && /cmps_program eq 125570001/.test(read.query.$filter)))
   await h.load({ staffName: 'Alex', canViewTeam: false, authorizedPrograms: ['DV Outreach'] }, 'DV Outreach', 'month', signal)
   assert.notEqual(h.cacheKeys[1], h.cacheKeys[2])
 })

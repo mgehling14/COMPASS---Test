@@ -4914,3 +4914,8 @@ h5 {
 .impact-service-totals { font-weight: 650; }
 .impact-roster-record-link:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; border-radius: 2px; }
 @media (max-width: 680px) { .impact-roster-toolbar { align-items: stretch; flex-direction: column; } .impact-roster-program-filter { min-width: 0; } }
+
+.impact-wide-chart{grid-column:1/-1}.division-impact-charts .impact-wide-chart{grid-column:auto}
+.impact-staff-filter{margin:12px 0;max-width:600px;position:relative}.impact-staff-filter summary{cursor:pointer;font-weight:600;padding:10px;border:1px solid #ccc;border-radius:8px}.impact-staff-options{display:flex;flex-direction:column;gap:10px;padding:14px;max-height:300px;overflow:auto}.impact-staff-options label{display:flex;align-items:center;gap:10px}.impact-staff-options input{width:auto}
+.impact-inline-notes{white-space:pre-wrap;overflow-wrap:anywhere;min-width:28rem;max-width:40rem;margin:8px 0;text-align:left}
+.impact-cohort-row{margin:20px 0}.impact-cohort-stack{display:flex;min-height:38px;margin:8px 0;gap:2px}.impact-cohort-stack button{color:white;border:0;border-radius:3px;min-width:35px}.impact-cohort-legend{display:flex;flex-wrap:wrap;gap:14px}.impact-cohort-legend button{background:transparent;color:inherit;display:flex;align-items:center;gap:6px;font-size:.85rem;border:0}.impact-cohort-legend span{width:12px;height:12px;border-radius:2px}

@@ -5,99 +5,63 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
-import * as callMath from './impactCallMath.ts'
 import * as model from './divisionImpactModel.ts'
-
-const service = (overrides = {}) => ({ id: 's1', recordId: 'SV-1', program: 'REACH Center', date: '2026-12-01', contactMethod: 'Phone', clientId: 'c1', clientRecordId: 'CP-1', clientName: 'Example', enrollmentId: 'e1', enrollmentRecordId: 'PE-1', minutes: 60, ...overrides })
-const rows = [service(), service({ id: 's2', recordId: 'SV-2', minutes: 30 }), service({ id: 's3', recordId: 'SV-3', program: 'Autumn House', minutes: 15 })]
-const data = { programs: ['Autumn House', 'DV Outreach', 'REACH Center'], from: '2026-12-01', toExclusive: '2027-01-01', services: rows, calls: callMath.combineImpactCalls(rows, [{ id: 'h1', recordId: 'HL-1', program: 'Autumn House', date: '2026-12-01', clientId: 'c1', contactType: 'Phone Call' }]) }
-test('Division bars count distinct clients per program, exact fractional service hours, and REACH calls once per client/date', () => {
-  const result = model.summarizeDivisionImpact({ ...data, services: [...rows, rows[0]] })
-  assert.deepEqual(result.map((row) => [row.program, row.clientsServed, row.serviceHours, row.callCount]), [['Autumn House', 1, .25, 1], ['DV Outreach', 0, 0, 0], ['REACH Center', 1, 1.5, 1]])
-  assert.equal(result[2].calls[0].services.length, 2)
-  assert.equal(result[2].clients[0].enrollments.length, 1)
-  assert.equal(result[0].clients[0].id, result[2].clients[0].id, 'a client is counted once in each program served')
-})
-function loaderHarness() {
-  const reads = [], serviceScopes = []
-  const mocks = {
-    './impactMetrics': { readImpactRows: async (table, query) => { reads.push({ table, query }); return [
-      { cmps_helplineid: 'h1', cmps_recordid: 'HL-1', cmps_program: 125570000, cmps_dateofcontact: '2026-12-01', cmps_contacttype: 125570000 },
-      { cmps_helplineid: 'foreign', cmps_recordid: 'HL-OTHER', cmps_program: 125570001, cmps_dateofcontact: '2026-12-01' },
-      { cmps_helplineid: 'legacy', cmps_recordid: 'HL-LEGACY', cmps_program: 125570005, cmps_dateofcontact: '2026-12-01' },
-      { cmps_helplineid: 'archived', cmps_program: 125570000, cmps_isarchived: 125570000, cmps_dateofcontact: '2026-12-01' },
-      { cmps_helplineid: 'outside', cmps_program: 125570000, cmps_dateofcontact: '2026-11-30' },
-    ] } },
-    './impactMath': { impactPeriodRange: () => ({ from: '2026-12-01', toExclusive: '2027-01-01' }) },
-    './serviceDrilldown': { loadServiceDrilldown: async (scope, range) => { serviceScopes.push({ scope, range }); return rows.filter((row) => scope.programs.includes(row.program)) } },
-    './impactLoadCache': { readSharedCachedImpact: (_cache, _key, signal, load) => load(signal) },
-    './programEnrollment': { PROGRAM_ENROLLMENT_FIELDS: [{ field: 'cmps_program', options: ['Autumn House', 'DV Outreach', 'CAAFA Shelter', 'DVSTOP', 'Faith House', 'REACH Center'] }] },
-    './helpline': { HELPLINE_PROGRAM_OPTIONS: ['Autumn House', 'DV Outreach', 'CAAFA Shelter', 'DVSTOP', 'Faith House', 'SV Helpline'], HELPLINE_CONTACT_TYPE_OPTIONS: ['Phone Call'] },
-    './archive': { excludeArchived: (filter) => `(${filter}) and cmps_isarchived ne 125570000` }, './impactCallMath': callMath,
-  }
-  const exports = {}, code = ts.transpileModule(readFileSync(new URL('./divisionImpact.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText
-  new Function('require', 'exports', code)((name) => { assert.ok(mocks[name], name); return mocks[name] }, exports)
-  return { load: exports.loadDivisionImpact, reads, serviceScopes }
-}
-test('Division loader scopes server queries and discards foreign, archived, legacy REACH and out-of-period calls', async () => {
-  const h = loaderHarness(), result = await h.load({ staffName: 'Manager', canViewTeam: true, authorizedPrograms: ['Autumn House', 'REACH Center'] }, 'month', new AbortController().signal)
-  assert.deepEqual(result.programs, ['Autumn House', 'REACH Center'])
-  assert.equal(result.calls.length, 2)
-  assert.equal(result.calls.filter((row) => row.source === 'reach-service').length, 1)
-  assert.match(h.reads[0].query.$filter, /cmps_program eq 125570000/)
-  assert.doesNotMatch(h.reads[0].query.$filter, /125570005|cmps_createdby/)
-  assert.match(h.reads[0].query.$filter, /cmps_dateofcontact ge 2026-12-01 and cmps_dateofcontact lt 2027-01-01/)
-  assert.deepEqual(h.serviceScopes[0].scope.programs, ['Autumn House', 'REACH Center'])
-})
-test('REACH-only division never queries Helpline; no-access and empty scopes make no reads', async () => {
-  const h = loaderHarness(), signal = new AbortController().signal
-  await assert.rejects(h.load({ staffName: 'Staff', canViewTeam: false, authorizedPrograms: ['REACH Center'] }, 'month', signal), /managerial/)
-  const empty = await h.load({ staffName: 'Manager', canViewTeam: true, authorizedPrograms: [] }, 'month', signal)
-  assert.deepEqual(empty.programs, [])
-  assert.equal(h.reads.length, 0)
-  assert.equal(h.serviceScopes.length, 0)
-  const reach = await h.load({ staffName: 'Manager', canViewTeam: true, authorizedPrograms: ['REACH Center'] }, 'month', signal)
-  assert.equal(h.reads.length, 0)
-  assert.equal(reach.calls.length, 1)
-})
-
+import * as demographic from './programImpactModel.ts'
+import * as callMath from './impactCallMath.ts'
 const require = createRequire(import.meta.url)
-function panel(options = {}) {
-  const programsKey = [...data.programs].sort().join('|'), key = JSON.stringify([true, programsKey, 'month'])
-  const states = ['month', { key, data }, null, null], updates = [], effects = []
-  let cursor = 0
-  const mocks = {
-    react: { ...React, useState: () => { const index = cursor++; return [states[index], (value) => updates.push({ index, value })] }, useMemo: (read) => read(), useCallback: (fn) => fn, useEffect: (effect) => effects.push(effect) },
-    './divisionImpact': { loadDivisionImpact: async () => data }, './divisionImpactModel': model,
-    './ProgramImpactDetail': { __esModule: true, default: () => null },
-  }
-  const exports = {}, code = ts.transpileModule(readFileSync(new URL('./DivisionImpactPanel.tsx', import.meta.url), 'utf8'), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText
-  new Function('require', 'exports', code)((name) => mocks[name] || require(name), exports)
-  return { tree: exports.default({ staffName: 'Manager', canViewTeam: true, authorizedPrograms: data.programs, programsLoading: false, programsError: '', ...options }), updates, effects }
+function load(name, mocks = {}) {
+  const exports = {}, code = ts.transpileModule(readFileSync(new URL(name, import.meta.url),'utf8'), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText
+  new Function('require','exports',code)((name) => mocks[name] || require(name), exports); return exports
 }
-function elements(node) {
-  if (Array.isArray(node)) return node.flatMap(elements)
-  return React.isValidElement(node) ? [node, ...elements(node.props.children)] : []
-}
-test('Division is an always-visible independent section with all three program bars and the requested placement', () => {
-  const h = panel(), html = renderToStaticMarkup(h.tree)
-  assert.equal(h.tree.type, 'section')
-  for (const title of ['Clients Served by Program', 'Service Hours by Program', 'Calls by Program']) assert.ok(html.includes(title))
-  assert.match(html, /aria-label="DV Outreach: 0 calls. View records"/)
-  assert.match(html, /aria-label="REACH Center: 1 calls. View records"/)
-  assert.doesNotMatch(html, /<details|<summary/)
-  const nodes = elements(h.tree)
-  nodes.find((node) => node.props.title === 'Calls by Program').props.onPick('REACH Center')
-  assert.equal(h.updates.at(-1).value.selection.calls[0].source, 'reach-service')
-  nodes.find((node) => node.type === 'button' && node.props.children === 'This Week').props.onClick()
-  assert.deepEqual(h.updates.at(-1), { index: 0, value: 'week' })
-  const source = readFileSync(new URL('./ImpactManagementPanel.tsx', import.meta.url), 'utf8')
-  assert.ok(source.indexOf('<DivisionImpactPanel ') > source.indexOf('<ProgramImpactPanel '))
+const cohorts = load('./impactCohorts.ts', { './divisionImpactModel': model })
+const service = (changes = {}) => ({ id:'s1',recordId:'SV-1',program:'REACH Center',date:'2026-12-01',serviceTime:'10:00',staff:'Alex',contactMethod:'Phone',clientId:'c1',clientRecordId:'CP-1',clientName:'Example',enrollmentId:'e1',enrollmentRecordId:'PE-1',category:'Support',service:'Counseling',minutes:60,...changes })
+const client = { id:'c1',recordId:'CP-1',name:'Example',dob:'1976-12-01',gender:'Female',classifications:['Classification'],races:[],ethnicity:'',enrollments:[] }
+const services = [service(),service({id:'s2',recordId:'SV-2',minutes:30}),service({id:'s3',recordId:'SV-3',program:'Autumn House',minutes:15})]
+const data = { programs:['Autumn House','DV Outreach','REACH Center'],from:'2026-12-01',toExclusive:'2027-01-01',services,calls:callMath.combineImpactCalls(services,[]),clients:[client],history:{enrollments:[],services:[]} }
+function elements(node) { return Array.isArray(node) ? node.flatMap(elements) : React.isValidElement(node) ? [node,...elements(node.props.children)] : [] }
+test('Program bars deduplicate clients within each program and preserve fractional hours and call groups', () => {
+  const rows = model.summarizeDivisionImpact({...data,services:[...services,services[0]]})
+  assert.deepEqual(rows.map((r) => [r.program,r.clientsServed,r.serviceHours,r.callCount]),[['Autumn House',1,.25,0],['DV Outreach',0,0,0],['REACH Center',1,1.5,1]])
 })
-test('Division UI hides results and prevents loads for staff, failed access and loading access', () => {
-  const staff = panel({ canViewTeam: false })
-  assert.equal(staff.tree, null)
-  staff.effects[0]()
-  assert.deepEqual(staff.updates, [])
-  for (const options of [{ programsLoading: true }, { programsError: 'Unavailable' }]) assert.doesNotMatch(renderToStaticMarkup(panel(options).tree), /division-impact-bars/)
+test('Division loader combines canonical authorized programs, clients and classification selections then requests division-wide history', async () => {
+  const requests=[], history=[]
+  const loader=load('./divisionImpact.ts',{
+    './impactMath': {impactPeriodRange:()=>({from:data.from,toExclusive:data.toExclusive})},
+    './impactLoadCache':{readSharedCachedImpact:(_cache,_key,signal,read)=>read(signal)},
+    './programEnrollment':{PROGRAM_ENROLLMENT_FIELDS:[{field:'cmps_program',options:data.programs}]},
+    './programImpact':{loadProgramImpact:async(scope,program,period)=>{requests.push({scope,program,period});return{services:services.filter(r=>r.program===program),calls:[],clients:[{...client,classifications:[program]}]}}},
+    './impactHistory':{loadDivisionClientHistory:async(...args)=>{history.push(args);return data.history}},
+  }).loadDivisionImpact
+  const signal=new AbortController().signal, scope={canViewTeam:true,staffName:'Alex',authorizedPrograms:['Autumn House','REACH Center','Foreign'],allowedStaff:['Alex']}
+  const result=await loader(scope,'month',signal)
+  assert.deepEqual(requests.map(r=>r.program),['Autumn House','REACH Center'])
+  assert.ok(requests.every(r=>r.scope.allowedStaff===undefined))
+  assert.equal(result.clients.length,1); assert.deepEqual(result.clients[0].classifications,['Autumn House','REACH Center'])
+  assert.deepEqual(history[0][0],['c1']); assert.equal(history[0][1],data.toExclusive)
+  await assert.rejects(loader({...scope,canViewTeam:false},'month',signal),/division reporting access/)
+  const before=requests.length; assert.equal((await loader({...scope,authorizedPrograms:[]},'month',signal)).services.length,0); assert.equal(requests.length,before)
+})
+function panel(options={}) {
+  const key=JSON.stringify([true,data.programs.slice().sort().join('|'),data.programs.slice().sort().join('|'),'month']), states=['month',null,{key,data},null,null],updates=[],effects=[];let index=0
+  const Component=load('./DivisionImpactPanel.tsx',{
+    react:{...React,useState:()=>{const i=index++;return[states[i],value=>updates.push({i,value})]},useMemo:read=>read(),useCallback:fn=>fn,useEffect:fn=>effects.push(fn)},
+    './divisionImpact':{loadDivisionImpact:async()=>data},'./divisionImpactModel':model,'./programImpactModel':demographic,'./impactCohorts':cohorts,
+    './ImpactBars':{__esModule:true,default:load('./ImpactBars.tsx').default},'./ImpactPie':{__esModule:true,default:load('./ImpactPie.tsx').default},
+    './ImpactPdfButton':{__esModule:true,default:()=>null},'./ProgramImpactDetail':{__esModule:true,default:()=>null},
+  }).default
+  return{tree:Component({staffName:'Alex',canViewTeam:true,authorizedPrograms:data.programs,programsLoading:false,programsError:'',...options}),updates,effects}
+}
+test('Division renders independent controls, requested demographics, service bars, outcomes and client cohorts',()=>{
+  const h=panel(),html=renderToStaticMarkup(h.tree)
+  for(const title of ['Clients Served by Program','Service Hours by Program','Calls by Program','Clients Served by Age','Clients Served by Gender','Clients Served by Special Classification','Services by Service Category','Services by Service','Call Outcomes','New and Continuing Clients by Program']) assert.ok(html.includes(title),title)
+  assert.doesNotMatch(html,/Clients Served by Race|Clients Served by Ethnicity|Bed Nights|Group Sessions/)
+  const nodes=elements(h.tree);nodes.find(n=>n.type==='button'&&n.props.children==='This Week').props.onClick();assert.deepEqual(h.updates.at(-1),{i:0,value:'week'})
+  nodes.find(n=>n.props.title==='Calls by Program').props.onPick('REACH Center');assert.equal(h.updates.at(-1).value.selection.calls[0].source,'reach-service')
+  const checkbox=nodes.find(n=>n.type==='input');checkbox.props.onChange({target:{checked:false}});assert.equal(h.updates.at(-1).i,1)
+})
+test('Division suppresses results and loads when access is missing, loading or failed',()=>{
+  for(const options of [{canViewTeam:false},{programsLoading:true},{programsError:'Denied'}]){
+    const h=panel(options),before=h.updates.length;h.effects[0]();assert.equal(h.updates.length,before)
+    assert.doesNotMatch(renderToStaticMarkup(h.tree),/division-impact-bars|impact-cohort-stack/)
+  }
 })

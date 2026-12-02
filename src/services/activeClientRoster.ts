@@ -84,9 +84,10 @@ function mappedBedNumber(value: unknown, row: Record<string, any>, bedsById: Map
   return isGuid(cleanId(raw)) ? bedsById.get(cleanId(raw)) || raw : raw
 }
 
-async function loadActiveClientRosterUncached(authorizedPrograms: string[], signal: AbortSignal): Promise<ActiveRosterRow[]> {
+async function loadActiveClientRosterUncached(authorizedPrograms: string[], signal: AbortSignal, allowedStaff?: string[]): Promise<ActiveRosterRow[]> {
   const permittedPrograms = [...new Set(authorizedPrograms.map(text).filter((program) => PROGRAM_OPTIONS.some((option) => option.toLocaleLowerCase() === program.toLocaleLowerCase())))]
   if (!permittedPrograms.length) return []
+  if (allowedStaff?.length === 0) return []
   const programValues = permittedPrograms.map((program) => String(OPTION_BASE + PROGRAM_OPTIONS.findIndex((option) => option.toLocaleLowerCase() === program.toLocaleLowerCase())))
   const enrollmentRows = await readRows(ENROLLMENTS, {
     '$select': 'cmps_programenrollment1id,cmps_recordid,cmps_program,cmps_servicestartdate,cmps_serviceenddate,cmps_staffassigned,_cmps_clientid_value,cmps_isarchived',
@@ -94,7 +95,7 @@ async function loadActiveClientRosterUncached(authorizedPrograms: string[], sign
     '$orderby': 'cmps_servicestartdate desc',
   }, signal)
   const allowed = new Set(permittedPrograms.map((program) => program.toLocaleLowerCase()))
-  const enrollments = enrollmentRows.filter((row) => !text(row.cmps_serviceenddate) && Number(row.cmps_isarchived) !== OPTION_BASE && allowed.has(label(row, 'cmps_program', PROGRAM_OPTIONS).toLocaleLowerCase()))
+  const enrollments = enrollmentRows.filter((row) => (allowedStaff === undefined || allowedStaff.some((name) => label(row, 'cmps_staffassigned').trim().toLowerCase() === name.trim().toLowerCase())) && !text(row.cmps_serviceenddate) && Number(row.cmps_isarchived) !== OPTION_BASE && allowed.has(label(row, 'cmps_program', PROGRAM_OPTIONS).toLocaleLowerCase()))
   const clientIds = [...new Set(enrollments.map((row) => cleanId(row._cmps_clientid_value)).filter(Boolean))]
   const enrollmentIds = [...new Set(enrollments.map((row) => cleanId(row.cmps_programenrollment1id)).filter(Boolean))]
   const [clientPages, servicePages, bedPages] = await Promise.all([
@@ -144,7 +145,7 @@ async function loadActiveClientRosterUncached(authorizedPrograms: string[], sign
   }).sort((a, b) => a.program.localeCompare(b.program) || a.clientName.localeCompare(b.clientName) || a.clientRecordId.localeCompare(b.clientRecordId))
 }
 
-export function loadActiveClientRoster(authorizedPrograms: string[], signal: AbortSignal): Promise<ActiveRosterRow[]> {
-  const key = [...new Set(authorizedPrograms.map((program) => text(program).toLocaleLowerCase()).filter(Boolean))].sort().join('|')
-  return readCachedImpact(rosterCache, key, signal, () => loadActiveClientRosterUncached(authorizedPrograms, signal))
+export function loadActiveClientRoster(authorizedPrograms: string[], signal: AbortSignal, allowedStaff?: string[]): Promise<ActiveRosterRow[]> {
+  const key = JSON.stringify(allowedStaff) + [...new Set(authorizedPrograms.map((program) => text(program).toLocaleLowerCase()).filter(Boolean))].sort().join('|')
+  return readCachedImpact(rosterCache, key, signal, () => loadActiveClientRosterUncached(authorizedPrograms, signal, allowedStaff))
 }

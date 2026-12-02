@@ -24,7 +24,7 @@ export function programImpactAge(dob: string, asOf: string) {
   if (!Number.isFinite(time(dob)) || !Number.isFinite(time(asOf)) || dob > asOf || new Date(time(dob)).toISOString().slice(0, 10) !== dob) return 'Unknown/Not Reported'
   const [year, month, day] = dob.split('-').map(Number), [currentYear, currentMonth, currentDay] = asOf.split('-').map(Number)
   const age = currentYear - year - Number(currentMonth < month || currentMonth === month && currentDay < day)
-  return age < 18 ? 'Children (under 18)' : age <= 50 ? 'Adults (18–50)' : 'Older adults (over 50)'
+  return age < 18 ? 'Youth (17 and under)' : age < 50 ? 'Adult (18–49)' : 'Elder Adults (50+)'
 }
 export function clientBreakdown(clients: ProgramImpactClient[], read: (row: ProgramImpactClient) => string[]) {
   const map = new Map<string, ProgramImpactClient[]>()

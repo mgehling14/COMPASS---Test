@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { loadActiveClientRoster, type ActiveRosterRow } from './activeClientRoster'
+import { exportRosterWorkbook } from './impactWorkbook'
 import SortableRecordTable from './SortableRecordTable'
 
 type Props = {
+  staffName?: string
+  allowedStaff?: string[]
   authorizedPrograms: string[]
   programsLoading: boolean
   programsError: string
@@ -19,10 +22,11 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat(undefined, { month: 'numeric', day: 'numeric', year: 'numeric' }).format(new Date(year, month - 1, day))
 }
 
-export default function ActiveClientRoster({ authorizedPrograms, programsLoading, programsError, onOpenClient, onOpenProgramEnrollment, onOpenService, onOpenBedEnrollment }: Props) {
+export default function ActiveClientRoster({ staffName, allowedStaff, authorizedPrograms, programsLoading, programsError, onOpenClient, onOpenProgramEnrollment, onOpenService, onOpenBedEnrollment }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [selectedProgram, setSelectedProgram] = useState('all')
   const [rows, setRows] = useState<ActiveRosterRow[]>([])
+  const [loadedKey, setLoadedKey] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -31,19 +35,21 @@ export default function ActiveClientRoster({ authorizedPrograms, programsLoading
   const topScrollRef = useRef<HTMLDivElement>(null)
   const tableScrollRef = useRef<HTMLDivElement>(null)
   const bottomScrollRef = useRef<HTMLDivElement>(null)
+  const staffKey = JSON.stringify(allowedStaff)
   const scopeKey = [...new Set(authorizedPrograms)].sort().join('|')
+  const requestKey = JSON.stringify([scopeKey, staffKey])
   useEffect(() => {
     if (!expanded || programsLoading || programsError || !scopeKey) return
     const controller = new AbortController()
     setLoading(true); setError(''); setLoaded(false)
-    void loadActiveClientRoster(scopeKey.split('|'), controller.signal).then((result) => setRows(result)).catch((reason) => {
+    void loadActiveClientRoster(scopeKey.split('|'), controller.signal, staffKey === undefined ? undefined : JSON.parse(staffKey)).then((result) => { if (!controller.signal.aborted) { setRows(result); setLoadedKey(requestKey) } }).catch((reason) => {
       if (!controller.signal.aborted) { setRows([]); setError(String((reason as Error)?.message || reason)) }
     }).finally(() => { if (!controller.signal.aborted) { setLoading(false); setLoaded(true) } })
     return () => controller.abort()
-  }, [expanded, scopeKey, programsLoading, programsError])
+  }, [expanded, scopeKey, staffKey, staffName, programsLoading, programsError, requestKey])
 
-  const programs = useMemo(() => [...new Set([...authorizedPrograms, ...rows.map((row) => row.program)].filter(Boolean))].sort((a, b) => a.localeCompare(b)), [authorizedPrograms, rows])
-  const visibleRows = useMemo(() => selectedProgram === 'all' ? rows : rows.filter((row) => row.program.toLocaleLowerCase() === selectedProgram.toLocaleLowerCase()), [rows, selectedProgram])
+  const programs = useMemo(() => [...new Set([...authorizedPrograms].filter(Boolean))].sort((a, b) => a.localeCompare(b)), [authorizedPrograms])
+  const visibleRows = useMemo(() => loadedKey !== requestKey || programsLoading || programsError ? [] : selectedProgram === 'all' ? rows : rows.filter((row) => row.program.toLocaleLowerCase() === selectedProgram.toLocaleLowerCase()), [rows, selectedProgram, loadedKey, requestKey, programsLoading, programsError])
   const showBedEnrollmentColumns = selectedProgram === 'all' || !['dv outreach', 'reach center'].includes(selectedProgram.trim().toLocaleLowerCase())
   useEffect(() => {
     const table = tableScrollRef.current?.querySelector('table')
@@ -71,7 +77,7 @@ export default function ActiveClientRoster({ authorizedPrograms, programsLoading
   return <details className="impact-roster panel" onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary>Active Client Roster</summary>
     <div className="impact-roster-content">
-      <div className="impact-roster-toolbar">
+      <div className="impact-roster-toolbar"><button type="button" className="secondary" disabled={!loaded || loading || !!error || !!programsError || programsLoading} onClick={() => void exportRosterWorkbook(visibleRows).catch((reason) => setActionError(String(reason)))}>Export Excel</button>
         <p className="hint">Current active enrollments in programs available to your role. This roster is independent of the My Impact cadence.</p>
         <label className="impact-roster-program-filter"><span>Program</span><select value={selectedProgram} onChange={(event) => setSelectedProgram(event.target.value)} disabled={!programs.length}><option value="all">All programs available to your role</option>{programs.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
       </div>

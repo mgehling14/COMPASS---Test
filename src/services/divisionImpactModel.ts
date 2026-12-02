@@ -1,8 +1,9 @@
 import type { ImpactHelplineRecord } from './impactMath'
 import type { ServiceDrilldownRow } from './serviceDrilldownModel'
 import type { ProgramImpactClient } from './programImpactModel'
+import type { ImpactHistoryEnrollment, ImpactHistoryService } from './impactHistory'
 
-export type DivisionImpactData = { programs: string[]; from: string; toExclusive: string; services: ServiceDrilldownRow[]; calls: ImpactHelplineRecord[] }
+export type DivisionImpactData = { programs: string[]; from: string; toExclusive: string; services: ServiceDrilldownRow[]; calls: ImpactHelplineRecord[]; clients?: ProgramImpactClient[]; history?: { enrollments: ImpactHistoryEnrollment[]; services: ImpactHistoryService[] } }
 export function summarizeDivisionImpact(data: DivisionImpactData) {
   return data.programs.map((program) => {
     const services = [...new Map(data.services.filter((row) => row.program.toLowerCase() === program.toLowerCase()).map((row) => [row.recordId || row.id, row])).values()]
