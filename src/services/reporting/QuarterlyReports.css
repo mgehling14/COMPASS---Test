@@ -1,0 +1,38 @@
+.quarterly-family-nav { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem; }
+.quarterly-family-nav button { font-size: .9rem; }
+.quarterly-family-nav button[aria-pressed="true"] { background: var(--accent-strong, #0b5f58); color: #fff; }
+.quarterly-period { margin-block: .75rem 1rem; border-left: 3px solid var(--accent, #0f766e); padding: .5rem 1rem; }
+.quarterly-period strong { display: block; }
+.quarterly-output { margin-top: 1.5rem; }
+.quarterly-result-head { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: start; gap: 1rem; }
+.quarterly-result-head h3 { margin: 0 0 .5rem; }
+.quarterly-review-note { font-size: .85rem; color: var(--text-subtle, #5d574e); }
+.quarterly-tabs { display: flex; overflow-x: auto; gap: 1.5rem; border-bottom: 1px solid var(--line, #d8cdb5); margin-block: 1rem; }
+.quarterly-tabs button { flex-shrink: 0; border: 0; background: transparent; box-shadow: none; color: var(--text-subtle, #5d574e); padding: .7rem 0; border-bottom: 3px solid transparent; border-radius: 0; }
+.quarterly-tabs button[aria-selected="true"] { color: var(--accent-strong, #0b5f58); border-bottom-color: var(--accent, #0f766e); }
+.quarterly-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; margin-block: 1rem 1.5rem; }
+.quarterly-metric { border: 1px solid var(--line, #d8cdb5); border-radius: .6rem; padding: 1rem; background: var(--bg-panel, #fffdf8); }
+.quarterly-metric > span { display: block; font-size: .85rem; font-weight: 600; }
+.quarterly-metric strong { display: block; margin: .5rem 0; font-size: 1.9rem; color: var(--accent-strong, #0b5f58); font-variant-numeric: tabular-nums; }
+.quarterly-link { background: none; border: 0; border-radius: 0; padding: 0; box-shadow: none; color: var(--accent-strong, #0b5f58); text-decoration: underline; font-size: .85rem; }
+.quarterly-sheet { border: 1px solid var(--line, #d8cdb5); border-radius: .6rem; margin-block: 1rem; background: var(--bg-panel, #fffdf8); overflow: hidden; }
+.quarterly-sheet > header { padding: 1rem; border-bottom: 1px solid var(--line, #d8cdb5); }
+.quarterly-sheet h4 { margin: 0 0 .35rem; }
+.quarterly-sheet header .hint { margin: 0; }
+.quarterly-output table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+.quarterly-output th, .quarterly-output td { padding: .7rem 1rem; border-bottom: 1px solid var(--line, #d8cdb5); text-align: left; }
+.quarterly-output th { background: var(--bg-canvas, #f7f2e8); font-weight: 600; }
+.quarterly-output .quarterly-number { text-align: right; font-variant-numeric: tabular-nums; }
+.quarterly-hidden { display: none; }
+.quarterly-download { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: start; gap: .75rem; padding: 1rem 0; border-bottom: 1px solid var(--line, #d8cdb5); }
+.quarterly-download > div:first-child { flex: 1; min-width: min(100%, 15rem); }
+.quarterly-rules, .quarterly-warnings { margin-top: 1rem; }
+.quarterly-rules li, .quarterly-warnings li { margin-block: .5rem; line-height: 1.5; }
+.quarterly-dialog { width: min(75rem, calc(100% - 2rem)); max-height: 85vh; overflow: auto; border: 1px solid var(--line, #d8cdb5); border-radius: .8rem; padding: 1.5rem; color: var(--text-main, #211f1b); background: var(--bg-panel, #fffdf8); }
+.quarterly-dialog::backdrop { background: #182b286b; }
+.quarterly-dialog-head { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
+.quarterly-dialog table { min-width: 60rem; margin-top: 1rem; border-collapse: collapse; font-size: .85rem; }
+.quarterly-dialog th, .quarterly-dialog td { padding: .5rem; border: 1px solid var(--line, #d8cdb5); text-align: left; }
+@media(max-width: 900px) { .quarterly-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media(max-width: 480px) { .quarterly-metrics { grid-template-columns: 1fr; } .quarterly-tabs { gap: 1rem; } }
+@media print { .quarterly-output .quarterly-hidden { display: block; } .quarterly-output .quarterly-metrics { display: grid; } .quarterly-tabs, .quarterly-output .legacy-report-actions, .quarterly-link, .quarterly-downloads, .quarterly-dialog { display: none !important; } .quarterly-sheet { break-inside: auto; } .quarterly-output table { min-width: 0; } .quarterly-output .legacy-report-scroll { overflow: visible; } }

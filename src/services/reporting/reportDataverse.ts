@@ -59,7 +59,7 @@ async function choices(schema: ReportSchema, fields: string[], signal: AbortSign
   }
   return options
 }
-function mappedValue(row: ReportRow, field: string, schema: ReportSchema, labels: Record<string, Record<string, string>>): unknown {
+function mappedValue(row: ReportRow, field: string, schema: ReportSchema, labels: Record<string, Record<string, string>>, preserveTime = false): unknown {
   const attribute = schema.Attributes.find((column) => column.LogicalName === field)!
   const raw = attribute.AttributeType === 'Lookup' ? row[`_${field}_value`] : row[field]
   if (raw === null || raw === undefined || raw === '') return null
@@ -75,17 +75,18 @@ function mappedValue(row: ReportRow, field: string, schema: ReportSchema, labels
     return legacyLabel(String(formatted).split(';').map((value) => value.trim()).join('|'))
   }
   if (attribute.AttributeType === 'Boolean') return raw ? 'Yes' : 'No'
-  if (attribute.AttributeType === 'DateTime') { const value = String(raw).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0001')) throw new Error(`Invalid source date in ${field}.`); return value }
+  if (attribute.AttributeType === 'DateTime') { const value = String(raw).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0001')) throw new Error(`Invalid source date in ${field}.`); return preserveTime ? String(raw) : value }
   return typeof raw === 'string' ? legacyLabel(raw) : raw
 }
 export async function loadReportSnapshot(required: Record<string, string[]>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string) => void, dateScopes: Record<string, ReportDateScope> = {}, optionalFields: Record<string, string[]> = {}): Promise<ReportSnapshot> {
-  const result: ReportSnapshot = { tables: {}, unavailable: {}, displayIds: {}, warnings: [] }, rawTables: Record<string, { rows: ReportRow[]; schema: ReportSchema }> = {}
+  const result: ReportSnapshot = { tables: {}, unavailable: {}, displayIds: {}, warnings: [] }, rawTables: Record<string, { rows: ReportRow[]; schema: ReportSchema; clientLookup?: string }> = {}
   // These are relationship adapters, not actual legacy Dataverse tables.
   const names = Object.keys(required).filter((name) => !['documents', 'Links', 'HouseholdLinks', 'Ref_Dates', 'Ref_ShelterCapacity'].includes(name))
   if (names.some((name) => mappings[name]?.enrollmentLookup) && !names.includes('ProgramEnrollment')) names.unshift('ProgramEnrollment')
   if (names.some((name) => mappings[name]?.clientLookup) && !names.includes('Client_Profile')) names.unshift('Client_Profile')
   if (names.some((name) => mappings[name]?.householdLookup) && !names.includes('Household')) names.unshift('Household')
   const eligibleIds: Record<string, Set<string>> = {}
+  const enrollmentClients = new Map<string, string>()
   const priority = (name: string) => name === 'Client_Profile' ? 0 : name === 'ProgramEnrollment' ? 1 : name === 'Household' ? 2 : 3
   for (const name of names.sort((a, b) => priority(a) - priority(b))) {
     signal.throwIfAborted()
@@ -93,10 +94,15 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
       const mapping = mappings[name]
       if (!mapping) throw new Error(`No current table mapping for ${name}.`)
       for (const relationship of ['clientLookup', 'enrollmentLookup', 'householdLookup'] as const) {
+        if (name === 'VOCAForm' && relationship === 'clientLookup') continue
         if (DEFAULT_REPORT_MAPPINGS[name]?.[relationship] && !mapping[relationship]) throw new Error(`${name}: ${relationship} is required for legacy joins. An empty mapping must not silently remove records from the report.`)
       }
       progress(`Verifying ${name} → ${mapping.alias}…`)
       const schema = await readReportSchema(mapping.alias, signal)
+      // Current VOCA forms bind through their enrollment. An older direct
+      // profile lookup is read only when it exists and its target is verified.
+      const clientLookup = name === 'VOCAForm' && !schema.Attributes.some((attribute) => attribute.LogicalName === mapping.clientLookup)
+        ? undefined : mapping.clientLookup
       const activeFilter = reportArchiveFilter(schema, mapping.alias)
       const exclusionFilter = name === 'Client_Profile' ? profileReportExclusionFilter(schema, mapping.alias) : ''
       const wanted = new Set(required[name] || (name === 'Client_Profile' ? ['document_id'] : ['RecordID', 'Program']))
@@ -116,10 +122,10 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
         else if (!['$id', '$enrollmentLabel'].includes(field)) throw new Error(`Unknown derived reporting field ${field}.`)
       }
       for (const field of physical) if (!IDENTIFIER.test(field) || !schema.Attributes.some((attribute) => attribute.LogicalName === field)) throw new Error(`${name}.${field} is not in current metadata. Correct its mapping before using this section.`)
-      if (mapping.clientLookup) await checkLookup(schema, mapping.clientLookup, mappings.Client_Profile.alias, signal)
+      if (clientLookup) await checkLookup(schema, clientLookup, mappings.Client_Profile.alias, signal)
       if (mapping.enrollmentLookup) await checkLookup(schema, mapping.enrollmentLookup, mappings.ProgramEnrollment.alias, signal)
       if (mapping.householdLookup) await checkLookup(schema, mapping.householdLookup, mappings.Household.alias, signal)
-      for (const parent of [mapping.clientLookup ? 'Client_Profile' : '', mapping.enrollmentLookup ? 'ProgramEnrollment' : '', mapping.householdLookup ? 'Household' : ''].filter(Boolean)) if (result.unavailable[parent]) throw new Error(`Cannot verify linked ${parent} report eligibility: ${result.unavailable[parent]}`)
+      for (const parent of [clientLookup ? 'Client_Profile' : '', mapping.enrollmentLookup ? 'ProgramEnrollment' : '', mapping.householdLookup ? 'Household' : ''].filter(Boolean)) if (result.unavailable[parent]) throw new Error(`Cannot verify linked ${parent} report eligibility: ${result.unavailable[parent]}`)
       const labels = await choices(schema, [...physical], signal)
       // Supplemental native-report fields must not disable the established
       // cohort when an optional column is absent or cannot be decoded.
@@ -137,7 +143,7 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
         }
       }
       const selects = [...physical].map((field) => schema.Attributes.find((attribute) => attribute.LogicalName === field)?.AttributeType === 'Lookup' ? `_${field}_value` : field)
-      if (mapping.clientLookup) selects.push(`_${mapping.clientLookup}_value`)
+      if (clientLookup) selects.push(`_${clientLookup}_value`)
       if (mapping.enrollmentLookup) selects.push(`_${mapping.enrollmentLookup}_value`)
       if (mapping.householdLookup) selects.push(`_${mapping.householdLookup}_value`)
       const filters = [activeFilter, exclusionFilter].filter(Boolean)
@@ -153,13 +159,18 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
       const records = await readDataverseRecordPages(organization(), mapping.alias, { '$select': [...new Set([schema.PrimaryIdAttribute, ...selects])].join(','), '$orderby': `${schema.PrimaryIdAttribute} asc`, ...(filters.length ? { '$filter': filters.join(' and ') } : {}) }, !local(), async (parameters, url) => { const page = await read(mapping.alias, parameters, signal, url); count += payloadRows(page).length; progress(`${name}: ${count.toLocaleString()} records read…`); return page })
       const seen = new Set<string>()
       for (const row of records) { const id = cleanGuid(row[schema.PrimaryIdAttribute]); if (!GUID.test(id) || seen.has(id)) throw new Error(`${name} returned an invalid or repeated row; stopped instead of changing report counts.`); seen.add(id) }
-      let archived = 0, excludedParent = 0, excludedProfile = 0
+      let archived = 0, excludedParent = 0, excludedProfile = 0, conflictingParents = 0
       const eligible = records.filter((row) => {
         if (reportRowIsArchived(row)) { archived++; return false }
         if (name === 'Client_Profile' && profileIsExcludedFromReports(row)) { excludedProfile++; return false }
-        const profile = mapping.clientLookup ? cleanGuid(row[`_${mapping.clientLookup}_value`]) : '', enrollment = mapping.enrollmentLookup ? cleanGuid(row[`_${mapping.enrollmentLookup}_value`]) : ''
+        const profile = clientLookup ? cleanGuid(row[`_${clientLookup}_value`]) : '', enrollment = mapping.enrollmentLookup ? cleanGuid(row[`_${mapping.enrollmentLookup}_value`]) : ''
         const household = mapping.householdLookup ? cleanGuid(row[`_${mapping.householdLookup}_value`]) : ''
         if ((name === 'ProgramEnrollment' && !GUID.test(profile)) || (profile && (!GUID.test(profile) || !eligibleIds.Client_Profile?.has(profile))) || (enrollment && (!GUID.test(enrollment) || !eligibleIds.ProgramEnrollment?.has(enrollment))) || (household && (!GUID.test(household) || !eligibleIds.Household?.has(household)))) { excludedParent++; return false }
+        if (name === 'VOCAForm' && profile && enrollment && profile !== enrollmentClients.get(enrollment)) {
+          conflictingParents++
+          return false
+        }
+        if (name === 'ProgramEnrollment') enrollmentClients.set(cleanGuid(row[schema.PrimaryIdAttribute]), profile)
         return true
       })
       const parents = new Map((result.tables.ProgramEnrollment || []).map((row) => [row.RecordID, row]))
@@ -177,7 +188,10 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
           }
           else if (field === '$enrollmentLabel') { const parent = parents.get(cleanGuid(raw[`_${mapping.enrollmentLookup}_value`])); row[legacy] = parent?.Program ? `${parent.Program} | ${result.displayIds[String(parent.RecordID)]}` : null }
           else {
-            try { row[legacy] = legacyDemographicLabel(name, legacy, mappedValue(raw, field, schema, labels)) }
+            try {
+              const time = (name === 'Services' && legacy.toLowerCase() === 'time') || (name === 'Helpline' && legacy.toLowerCase() === 'timeofcontact')
+              row[legacy] = legacyDemographicLabel(name, legacy, mappedValue(raw, field, schema, labels, time))
+            }
             catch (error) {
               if (!optional.has(legacy)) throw error
               ;(result.unavailableFields ||= {})[`${name}.${legacy}`] = String((error as Error)?.message || error)
@@ -188,12 +202,13 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
         output.push(row)
       }
       result.tables[name] = output
-      rawTables[name] = { rows: eligible, schema }
+      rawTables[name] = { rows: eligible, schema, clientLookup }
       eligibleIds[name] = new Set(eligible.map((row) => cleanGuid(row[schema.PrimaryIdAttribute])))
       for (const row of eligible) result.displayIds[cleanGuid(row[schema.PrimaryIdAttribute])] = String(row.cmps_recordid || row[schema.PrimaryIdAttribute])
       if (archived) result.warnings.push(`${name}: ${archived.toLocaleString()} archived records excluded defensively from returned pages.`)
       if (excludedProfile) result.warnings.push(`Client Profile: ${excludedProfile.toLocaleString()} records marked Exclude from reports = Yes removed, along with their linked records.`)
       if (excludedParent) result.warnings.push(`${name}: ${excludedParent.toLocaleString()} records excluded because a linked Client Profile or Program Enrollment is archived, missing or ineligible. They are not treated as anonymous/unlinked records.`)
+      if (conflictingParents) result.warnings.push(`${name}: ${conflictingParents.toLocaleString()} records excluded because the direct Client Profile differs from the Program Enrollment client.`)
       if (funderFallbacks) result.warnings.push(`${name}: ${funderFallbacks.toLocaleString()} verified legacy funder choices used because the new funder lookup is empty. No funder records were changed.`)
     } catch (error) { signal.throwIfAborted(); result.unavailable[name] = String((error as Error)?.message || error) }
   }
@@ -202,8 +217,10 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
     const mapping = mappings[name]
     let missing = 0
     for (const row of table.rows) {
-      const id = cleanGuid(row[table.schema.PrimaryIdAttribute]), parent = cleanGuid(row[`_${mapping.clientLookup}_value`]), enrollment = cleanGuid(row[`_${mapping.enrollmentLookup}_value`])
-      if (mapping.clientLookup && GUID.test(parent)) documents.push({ RecordId: id, ParentId: parent })
+      const id = cleanGuid(row[table.schema.PrimaryIdAttribute]), enrollment = cleanGuid(row[`_${mapping.enrollmentLookup}_value`])
+      const directProfile = table.clientLookup ? cleanGuid(row[`_${table.clientLookup}_value`]) : ''
+      const parent = name === 'VOCAForm' && enrollment ? enrollmentClients.get(enrollment) ?? '' : directProfile
+      if (GUID.test(parent)) documents.push({ RecordId: id, ParentId: parent })
       if (mapping.enrollmentLookup && GUID.test(enrollment)) links.push({ LinkFromId: id, LinkToId: enrollment })
       if (mapping.householdLookup) householdLinks.push({ RecordId: id, ClientId: parent, HouseholdId: cleanGuid(row[`_${mapping.householdLookup}_value`]) })
       if ((mapping.clientLookup && !parent && name === 'ProgramEnrollment') || (mapping.enrollmentLookup && !enrollment)) missing++

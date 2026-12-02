@@ -40,6 +40,9 @@ function panel(native = true) {
     './reportPlan': { planLegacyReport: (report) => ({ datasets: Object.fromEntries(report.datasets.map((dataset) => [dataset.name, { tables: [] }])) }) },
     './ovwFiscalCalendar': { usesOvwFiscalCalendar: () => false },
     './runLegacyReport': { runLegacyReport() { throw new Error('No data reads during render') } },
+    './quarterlyPlan': { quarterlyFamily: () => null, prepareQuarterlyReport: report => report, quarterlyPeriod() { throw new Error('Unexpected quarterly calendar in legacy-render fixture') } },
+    './quarterlyReport': { runQuarterlyReport() { throw new Error('Unexpected quarterly run') } },
+    './QuarterlyReportView': { default: () => null },
     './LegacyReportView': { default: () => null }, '../desDvReport': { reportCsv: () => '' },
     './SaspMuskieReportView': { default: () => null },
     './saspMuskiePlan': { SASP_MUSKIE_REPORT: { id: 'sasp-muskie-report', title: 'SASP MUSKIE Report' }, isSaspMuskieReport: () => false, planSaspMuskieReport: () => ({ datasets: {} }) },
@@ -60,7 +63,7 @@ test('Reporting users can select and run reports, but only admins see mapping/co
     const reader = renderToStaticMarkup(React.createElement(Component, { canView: true, canManage: false }))
     assert.match(reader, /Choose report and parameters/)
     assert.match(reader, /View Report/)
-    assert.match(reader, /<article class="panel hub-card legacy-reports"><h3>Report Library<\/h3><p class="hint">Choose a legacy report, SASP MUSKIE, City of Glendale Monthly Report, or a DES BOS exhibit\./)
+    assert.match(reader, /<article class="panel hub-card legacy-reports"><h3>Report Library<\/h3><p class="hint">Run a quarterly report or choose an existing monthly report from the library\./)
     assert.doesNotMatch(reader, /if \(!canView\) return|Reports require the Reporting or IT Admin role/)
     assert.equal((reader.match(/<article\b/g) || []).length, 1, 'Authorized report page must not contain a nested denial card')
     assert.doesNotMatch(reader, /Report Mapping Setup|Native DES DV Counting Setup|Source SQL and report dependencies/)
@@ -91,7 +94,7 @@ test('report execution checks view permission and uses default mappings/options 
   for (const canView of [true, false]) {
     let calls = 0
     const sandbox = {
-      canView, canManage: false, sasp: false, glendale: false, desBos: false, busy: false, schemaBusy: false, parameters: {}, report: { parameters: [], datasets: [] }, catalog,
+      canView, canManage: false, quarterly: null, periodError: '', sasp: false, glendale: false, desBos: false, busy: false, schemaBusy: false, parameters: {}, report: { parameters: [], datasets: [] }, catalog,
       mappings: { unsafe: true }, nativeOptions: { unsafe: true }, DEFAULT_REPORT_MAPPINGS: defaultMappings, DEFAULT_NATIVE_DES_DV_OPTIONS: defaultOptions,
       request: { current: null }, AbortController,
       setBusy() {}, setError() {}, setResult() {}, setProgress() {},

@@ -1,0 +1,283 @@
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import test from 'node:test'
+import { setImmediate } from 'node:timers/promises'
+import { compileFunction } from 'node:vm'
+import * as React from 'react'
+import * as jsx from 'react/jsx-runtime'
+import { renderToStaticMarkup } from 'react-dom/server'
+import ts from 'typescript'
+
+const fromHere = (path) => new URL(path, import.meta.url)
+const catalog = JSON.parse(readFileSync(fromHere('./reporting/legacyReportCatalog.json'), 'utf8'))
+const unexpected = () => { throw new Error('Unexpected metadata read or unrelated report run') }
+const legacyViews = new Set(['LegacyReportView', 'SaspMuskieReportView', 'GlendaleReportView', 'DesBosReportView'])
+const legacyRunners = {
+  runLegacyReport: { runLegacyReport: unexpected },
+  saspMuskieReport: { runSaspMuskieReport: unexpected },
+  glendaleReport: { runGlendaleReport: unexpected },
+  desBosReport: { runDesBosReport: unexpected },
+}
+
+function moduleLoader({ readSnapshot = unexpected, react = React, browser, DateClass = Date } = {}) {
+  const cache = new Map()
+  function load(url) {
+    if (cache.has(url.href)) return cache.get(url.href)
+    const name = url.pathname.split('/').at(-1)
+    if (name === 'reportDataverse') return { loadReportSnapshot: readSnapshot, readReportSchema: unexpected }
+    if (name === 'auth' || name === 'dataSourcesInfo') return {}
+    if (legacyViews.has(name)) return () => null
+    if (name.endsWith('.css')) return {}
+    if (name.endsWith('.json')) return JSON.parse(readFileSync(url, 'utf8'))
+    if (Object.hasOwn(legacyRunners, name)) return legacyRunners[name]
+    const source = ['.ts', '.tsx'].map(ext => new URL(url.href + ext)).find(existsSync)
+    const module = { exports: {} }
+    const { outputText } = ts.transpileModule(readFileSync(source, 'utf8').replaceAll('import.meta.env', '({})'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+    })
+    function require(specifier) {
+      if (specifier === 'react') return react
+      if (specifier === 'react/jsx-runtime') return jsx
+      if (specifier === '@microsoft/power-apps/data') return { getClient: () => ({}) }
+      assert.ok(specifier.startsWith('.'), `Unexpected dependency ${specifier}`)
+      return load(new URL(specifier, url))
+    }
+    compileFunction(outputText, ['require', 'module', 'exports', 'Date', 'document', 'URL', 'setTimeout'], { filename: source.pathname })(
+      require, module, module.exports, DateClass, browser?.document, browser?.URL ?? URL, browser?.setTimeout ?? setTimeout,
+    )
+    cache.set(url.href, module.exports)
+    return module.exports
+  }
+  return (file) => load(fromHere('./reporting/' + file))
+}
+
+function fixture() {
+  const tables = Object.fromEntries([
+    'Client_Profile', 'ProgramEnrollment', 'Services', 'VOCAForm', 'BedEnrollment',
+    'ShelterScreening', 'Helpline', 'Event', 'Household', 'HouseholdHistory',
+    'HouseholdLinks', 'documents', 'Links',
+  ].map(table => [table, []]))
+  const snapshot = { tables, displayIds: {}, warnings: ['Synthetic snapshot warning'], unavailable: {}, unavailableFields: {} }
+  let sequence = 0
+  function row(table, fields, key = 'RecordID') {
+    const id = `81234567-1234-4567-8910-${String(++sequence).padStart(12, '0')}`
+    tables[table].push({ [key]: id, ...fields })
+    snapshot.displayIds[id] = `${table}-${sequence}`
+    return id
+  }
+  function enrollment(Program, ServiceStartDate, options = {}) {
+    const client = row('Client_Profile', { dob: '1990-01-01', NameDataQuality: 'Full Name Reported' }, 'document_id')
+    const parent = row('ProgramEnrollment', {
+      Program, ServiceStartDate, ServiceEndDate: null, EnrollmentStatus: 'Enrolled', ClientType: 'Adult',
+      Funder: 'DES', ProjectType: 'Emergency Shelter', ProgramType: 'Residential', ...options,
+    })
+    tables.documents.push({ RecordId: parent, ParentId: client })
+    return parent
+  }
+  function service(parent, DateofService, options = {}) {
+    const source = row('Services', { DateofService, Minutes: 30, Funder: 'DES', ServiceCategory: 'Intake & Discharge', Service: 'Intake', ...options })
+    tables.Links.push({ LinkFromId: source, LinkToId: parent })
+    return source
+  }
+  const faith = enrollment('Faith House', '2025-10-01')
+  const reach = enrollment('REACH Center', '2025-10-01', { ProjectType: 'Services Only', ProgramType: 'Non-Residential' })
+  const earlier = enrollment('Faith House', '2025-07-01', { ServiceEndDate: '2025-09-30' })
+  enrollment('DV Outreach', '2025-11-01', { Funder: 'VOCA', ProjectType: 'Services Only', ProgramType: 'Non-Residential' })
+  const funded = service(faith, '2025-10-01', {
+    Funder: 'VOCA', Service: 'Physical Safety Planning', DirectServiceCategories: 'Information and Referral',
+    InformationandReferral: '=HYPERLINK("x","y")', Minutes: null,
+  })
+  service(faith, '2025-12-31', { Funder: 'VOCA' })
+  service(reach, '2025-10-05')
+  service(earlier, '2025-07-04')
+  service(faith, '2026-01-01', { Funder: 'VOCA', DirectServiceCategories: 'Information and Referral' })
+  service(reach, '2026-02-01', { Funder: 'VOCA', DirectServiceCategories: 'Information and Referral' })
+  return { snapshot, funded }
+}
+
+const load = moduleLoader()
+const { calculateQuarterlyReport, quarterlySummaryRows } = load('quarterlyReport')
+const { quarterlyPeriod } = load('quarterlyPlan')
+const QuarterlyReportView = load('QuarterlyReportView').default
+const formUnavailable = 'The VOCA form source was denied.'
+const metric = (result, label) => result.quarterly.metrics.find(item => item.label === label).value
+const agencyRow = (result, section) => result.datasets[section].rows.find(row => row.Program === 'Agency total')
+const fixedDate = (now) => class extends Date {
+  constructor(...args) { super(...(args.length ? args : [now])) }
+  static now() { return Date.parse(now) }
+}
+const calculate = (family, snapshot) => calculateQuarterlyReport({
+  family, snapshot, program: family === 'program-metrics' ? 'Faith House' : 'All eligible programs',
+  period: quarterlyPeriod(family, 2026, family === 'program-metrics' ? 2 : 1), asOf: '2026-04-01',
+}, new AbortController().signal)
+
+test('the native quarterly result dispatches five families on a shared linked snapshot', async () => {
+  const { snapshot, funded } = fixture()
+  const [dv, sv, sage, voca, program] = await Promise.all(
+    ['des-dv', 'des-sv', 'sage', 'voca', 'program-metrics'].map(family => calculate(family, snapshot)),
+  )
+  assert.deepEqual([metric(dv, 'Service records'), metric(sv, 'Service records')], [2, 1], 'DES is all-funder and program scoped')
+  assert.equal(metric(dv, 'Clients counted on fiscal-year served ledger'), 1)
+  assert.equal(metric(sv, 'Clients counted on fiscal-year served ledger'), 1)
+  assert.equal(agencyRow(sage, 'sage-cohort').Receiving, 1)
+  assert.equal(metric(sage, 'Adults receiving safety planning'), 1)
+  assert.equal(agencyRow(voca, 'voca-cohort').Requesting, 2)
+  assert.equal(agencyRow(voca, 'voca-cohort').Receiving, 1, 'two funded services contribute one client')
+  assert.equal(metric(voca, 'VOCA-funded service records'), 2)
+  assert.ok(voca.quarterly.downloads.some(download => download.rows.some(row => row.SourceID === funded && row.SourceRecordID === snapshot.displayIds[funded])))
+  assert.deepEqual(program.datasets['program-clients'].rows.map(({ Clients }) => Clients), [1, 2], 'July-YTD counts the earlier Faith House client')
+  assert.equal(program.quarterly.downloads.length, 0)
+  assert.ok(program.warnings.includes('Synthetic snapshot warning'))
+})
+
+test('a failed core Services read stays unavailable for every family with no fabricated zero result', async () => {
+  const { snapshot } = fixture()
+  delete snapshot.tables.Services
+  snapshot.unavailable.Services = 'Services: a complete read was denied.'
+  const checks = [
+    ['des-dv', 'service-categories', 'Service records'],
+    ['des-sv', 'service-categories', 'Service records'],
+    ['sage', 'sage-cohort', 'Receiving services'],
+    ['voca', 'voca-cohort', 'Receiving services'],
+    ['program-metrics', 'program-services', 'Service hours'],
+  ]
+  for (const [family, dataset, label] of checks) {
+    const result = await calculate(family, snapshot)
+    assert.equal(metric(result, label), null, family)
+    assert.match(result.datasets[dataset].unavailable, /complete read was denied/, family)
+    assert.equal(result.datasets[dataset].rows, undefined, family)
+  }
+})
+
+test('both VOCA source selections run one combined client and service report for the selected quarter', async () => {
+  const { snapshot } = fixture()
+  const calls = []
+  const readSnapshot = async (required, mappings, signal, progress, scopes) => {
+    calls.push({ required, mappings, signal, scopes })
+    return snapshot
+  }
+  const { runQuarterlyReport } = moduleLoader({ readSnapshot, DateClass: fixedDate('2026-04-02T19:00:00Z') })('quarterlyReport')
+  const mappings = {}, signal = new AbortController().signal
+  const reports = ['voca-quarterly-client-data-v26-0', 'voca-quarterly-service-data-v26-0'].map(id => catalog.reports.find(report => report.id === id))
+  for (const report of reports) {
+    const q1 = await runQuarterlyReport(report, { Fiscal_Year: 2026, Quarter: 'Q1' }, mappings, signal, () => {})
+    const q2 = await runQuarterlyReport(report, { Fiscal_Year: 2026, Quarter: 'Q2' }, mappings, signal, () => {})
+    assert.equal(q1.quarterly.family, 'voca')
+    assert.deepEqual([agencyRow(q1, 'voca-cohort').Receiving, agencyRow(q2, 'voca-cohort').Receiving], [1, 2])
+    const totals = [q1, q2].map(result => result.datasets['voca-direct-services'].rows.find(row =>
+      row.Program === 'Agency total' && row.Category === 'All classified direct services'))
+    assert.deepEqual(totals.map(row => row.Occurrences), [1, 2])
+  }
+  assert.equal(calls.length, 4)
+  for (const call of calls) {
+    assert.equal(call.mappings, mappings)
+    assert.equal(call.signal, signal)
+    assert.ok(call.required.Services.includes('Funder'))
+  }
+  assert.deepEqual(calls.map(call => [call.scopes.Services.from, call.scopes.Services.toExclusive]), [
+    ['2025-10-01', '2026-01-01'], ['2026-01-01', '2026-04-01'],
+    ['2025-10-01', '2026-01-01'], ['2026-01-01', '2026-04-01'],
+  ])
+})
+
+test('Program Metrics offers summary export, while VOCA disables only unavailable counted-row downloads', async () => {
+  const { snapshot } = fixture()
+  delete snapshot.tables.VOCAForm
+  snapshot.unavailable.VOCAForm = formUnavailable
+  const [program, voca] = await Promise.all([calculate('program-metrics', snapshot), calculate('voca', snapshot)])
+  const render = (result) => renderToStaticMarkup(React.createElement(QuarterlyReportView, { result }))
+  const metrics = render(program)
+  assert.match(metrics, /Program Metrics · DV and SV · FY2026 Q2/)
+  assert.match(metrics, /Export report CSV/)
+  assert.doesNotMatch(metrics, /Counted-row downloads|Actual contributing records|View contributing rows/)
+  const funded = render(voca)
+  assert.match(funded, /Direct services/)
+  assert.match(funded, /Counted-row downloads/)
+  assert.match(funded, /Unavailable: The VOCA form source was denied\./)
+  const downloads = [...funded.matchAll(/<strong>([^<]+)<\/strong><p\b[^>]*>[^<]*<\/p><\/div><div\b[^>]*><button\b([^>]*)>View rows<\/button><button\b([^>]*)>Download CSV<\/button>/g)]
+  const controls = new Map(downloads.map(([, title, view, csv]) => [title, [view, csv]]))
+  assert.ok(controls.get('VOCA receiving demographics')?.every(attributes => /\bdisabled=/.test(attributes)))
+  assert.ok(controls.get('VOCA direct-service records')?.every(attributes => !/\bdisabled=/.test(attributes)))
+})
+
+function hookHarness() {
+  const states = [], refs = []
+  let state = 0, ref = 0
+  return {
+    react: {
+      ...React,
+      useState(initial) {
+        const index = state++
+        if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial
+        return [states[index], next => { states[index] = typeof next === 'function' ? next(states[index]) : next }]
+      },
+      useMemo: callback => callback(),
+      useRef(initial) { const index = ref++; return refs[index] ??= { current: initial } },
+      useEffect() {},
+    },
+    render(Component, props) { state = 0; ref = 0; return Component(props) },
+  }
+}
+
+function button(tree, label) {
+  if (!React.isValidElement(tree)) return undefined
+  if (tree.type === 'button' && tree.props.children === label) return tree
+  return React.Children.toArray(tree.props.children).map(child => button(child, label)).find(Boolean)
+}
+
+test('the actual summary CSV keeps unavailable sections, unknown classifications and safe cell values', async () => {
+  const { snapshot } = fixture()
+  snapshot.unavailable.VOCAForm = formUnavailable
+  const result = await calculate('voca', snapshot)
+  const rows = quarterlySummaryRows(result)
+  const unavailable = rows.find(row => row.Section === 'Receiving client demographics')
+  assert.equal(unavailable.Status, formUnavailable)
+  assert.equal(unavailable.Clients, undefined)
+  const unknown = rows.find(row => row.Program === 'Agency total' && row.Category === 'Unknown / Not Reported' && row.Occurrences === 1)
+  assert.ok(unknown)
+  const hooks = hookHarness(), anchor = { click() {} }
+  let exported
+  const browser = {
+    URL: { createObjectURL(blob) { exported = blob; return 'blob:verifiable-csv' }, revokeObjectURL() {} },
+    document: { createElement(tag) { assert.equal(tag, 'a'); return anchor } },
+    setTimeout: () => 0,
+  }
+  const View = moduleLoader({ react: hooks.react, browser })('QuarterlyReportView').default
+  button(hooks.render(View, { result }), 'Export report CSV').props.onClick()
+  const csv = await exported.text()
+  assert.equal(anchor.download, 'voca-FY2026-Q1-report.csv')
+  assert.match(csv, /"The VOCA form source was denied\."/)
+  assert.match(csv, /"Unknown \/ Not Reported"/)
+  assert.ok(csv.includes(`"'=HYPERLINK(""x"",""y"")"`))
+  assert.ok(!csv.includes(`"=HYPERLINK`), 'a source value must not become an active formula')
+})
+
+test('report navigation denies unauthorized use and routes a Reporting user to the unified VOCA result', async () => {
+  const { snapshot } = fixture()
+  let reads = 0
+  const setup = { readSnapshot: async () => { reads++; return snapshot }, DateClass: fixedDate('2025-11-15T19:00:00Z') }
+  const Panel = moduleLoader(setup)('LegacyReportsPanel').default
+  const render = props => renderToStaticMarkup(React.createElement(Panel, props))
+  const denied = render({ canView: false, canManage: false })
+  assert.match(denied, /Reports require the Reporting or IT Admin role/)
+  assert.doesNotMatch(denied, /Quarterly report families|Choose report and parameters|VOCA Quarterly|View Report/)
+  const reader = render({ canView: true, canManage: false })
+  const nav = reader.match(/<nav\b[^>]*aria-label="Quarterly report families"[^>]*>[\s\S]*?<\/nav>/)?.[0]
+  assert.ok(nav)
+  assert.equal((nav.match(/<button\b/g) || []).length, 5)
+  assert.match(reader, /VOCA Quarterly Report — Clients &amp; Direct Services/)
+  assert.doesNotMatch(reader, /value="voca-quarterly-service-data-v26-0"|value="sage-client-dq-report-v25-0"|Report Mapping Setup/)
+  assert.equal(reads, 0, 'rendering access controls never reads report records')
+
+  const hooks = hookHarness()
+  const DrivenPanel = moduleLoader({ ...setup, react: hooks.react })('LegacyReportsPanel').default
+  const props = { canView: true, canManage: false }
+  button(hooks.render(DrivenPanel, props), 'VOCA Quarterly').props.onClick()
+  button(hooks.render(DrivenPanel, props), 'View Report').props.onClick()
+  await setImmediate()
+  assert.equal(reads, 1)
+  const result = renderToStaticMarkup(hooks.render(DrivenPanel, props))
+  assert.match(result, /VOCA Quarterly · FY2026 Q1/)
+  assert.match(result, /Receiving client demographics/)
+  assert.match(result, /VOCA direct services/)
+})
