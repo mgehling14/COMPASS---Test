@@ -10,14 +10,14 @@ const require = createRequire(import.meta.url)
 const catalog = JSON.parse(readFileSync(new URL('./reporting/legacyReportCatalog.json', import.meta.url), 'utf8'))
 function loader(dependencies = {}, globals = {}) {
   const cache = new Map()
-  const load = (file) => {
-    if (cache.has(file)) return cache.get(file)
-    const source = readFileSync(new URL('./reporting/' + file + '.ts', import.meta.url), 'utf8').replaceAll('import.meta.env', '({})')
-    const module = { exports: {} }; cache.set(file, module.exports)
-    vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module, exports: module.exports, console, Date, Map, Set, Intl, URL, URLSearchParams, AbortController, DOMException, ...globals, require(name) { if (name in dependencies) return dependencies[name]; if (name.startsWith('./')) return load(name.slice(2)); throw Error('Unexpected ' + name) } })
+  const load = (url) => {
+    if (cache.has(url.href)) return cache.get(url.href)
+    const source = readFileSync(url, 'utf8').replaceAll('import.meta.env', '({})')
+    const module = { exports: {} }; cache.set(url.href, module.exports)
+    vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module, exports: module.exports, console, Date, Map, Set, Intl, URL, URLSearchParams, AbortController, DOMException, ...globals, require(name) { if (name in dependencies) return dependencies[name]; if (/^\.\.?\//.test(name)) return load(new URL(name + '.ts', url)); throw Error('Unexpected ' + name) } })
     return module.exports
   }
-  return load
+  return (file) => load(new URL('./reporting/' + file + '.ts', import.meta.url))
 }
 const load = loader(), expressions = load('rdlExpressions'), layout = load('rdlLayout'), planner = load('reportPlan'), mapping = load('reportMappings')
 const context = (rows = []) => ({ rows, row: rows[0], parameters: { ReportPeriodStart: '2026-09-01', ReportPeriodEnd: '2026-09-30' }, scopes: { Data: rows } })
@@ -115,11 +115,16 @@ test('group filters evaluate aggregates over the whole group, not its first reco
   assert.equal(expressions.evaluateRdl('=Round(3.5)', context()), 4)
 })
 
-function snapshotHarness({ missing = false, duplicate = false, wrongTarget = false, noLabel = false, newFunder = false, staleLabel = false } = {}) {
-  const calls = [], cp = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', pe = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', funder = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
+const vocaFunderId = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
+const ovwFunderId = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'
+const funderRecord = (cmps_funderid, cmps_name) => ({ cmps_funderid, cmps_name })
+function snapshotHarness({ missing = false, duplicate = false, wrongTarget = false, noLabel = false, newFunder = false, staleLabel = false, lookupIds, funderPages = [[]], funderFailure, optionalFunder = false } = {}) {
+  const calls = [], cp = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', pe = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+  const controller = new AbortController()
   const schemas = {
     cmps_clientprofiles: { LogicalName: 'cmps_clientprofile', PrimaryIdAttribute: 'cmps_clientprofileid', Attributes: [['cmps_recordid', 'String'], ['cmps_name', 'String'], ['cmps_isarchived', 'Picklist']] },
     cmps_programenrollment1s: { LogicalName: 'cmps_programenrollment1', PrimaryIdAttribute: 'cmps_programenrollment1id', Attributes: [['cmps_recordid', 'String'], ['cmps_clientid', 'Lookup'], ['cmps_program', 'Picklist'], ['cmps_funder1', 'Lookup'], ['cmps_funder', 'Picklist'], ['cmps_isarchived', 'Picklist']] },
+    cmps_funders: { LogicalName: 'cmps_funder', PrimaryIdAttribute: 'cmps_funderid', Attributes: [['cmps_funderid', 'Uniqueidentifier'], ['cmps_name', funderFailure === 'wrong-name-type' ? 'Picklist' : 'String']] },
   }
   schemas.cmps_clientprofiles.Attributes.push(['cmps_excludefromreports', 'Picklist'])
   for (const schema of Object.values(schemas)) schema.Attributes = schema.Attributes.filter(([name]) => !(missing && name === 'cmps_program')).map(([LogicalName, AttributeType]) => ({ LogicalName, AttributeType }))
@@ -128,19 +133,34 @@ function snapshotHarness({ missing = false, duplicate = false, wrongTarget = fal
       calls.push(op); assert.ok(['ListRecordsWithOrganization', 'GetNextPageWithOrganization'].includes(op.operationName)); assert.equal(op.parameters.item, undefined)
       const p = op.parameters
       if (p.entityName === 'EntityDefinitions') { assert.equal(p.$top, undefined); assert.doesNotMatch(p.prefer, /maxpagesize/); return { success: true, data: { value: [schemas[p.$filter.match(/'([^']+)'/)[1]]] } } }
-      if (p.entityName.includes('LookupAttributeMetadata')) return { success: true, data: { value: [{ LogicalName: 'cmps_clientid', Targets: [wrongTarget ? 'wrong' : 'cmps_clientprofile'] }] } }
+      if (p.entityName.includes('LookupAttributeMetadata')) {
+        const field = p.$filter.match(/'([^']+)'/)[1]
+        const isFunder = field === 'cmps_funder1'
+        const wrong = isFunder ? funderFailure === 'wrong-target' : wrongTarget
+        const target = isFunder ? 'cmps_funder' : 'cmps_clientprofile'
+        return { success: true, data: { value: [{ LogicalName: field, Targets: [wrong ? 'wrong' : target] }] } }
+      }
       if (p.entityName.includes('PicklistAttributeMetadata')) return { success: true, data: { value: [{ LogicalName: 'cmps_program', OptionSet: { Options: [{ Value: 100, Label: { UserLocalizedLabel: { Label: 'DV Outreach' } } }] } }, { LogicalName: 'cmps_funder', OptionSet: { Options: [{ Value: 200, Label: { UserLocalizedLabel: { Label: 'VOCA' } } }] } }] } }
       if (p.entityName === 'cmps_clientprofiles') return { success: true, data: { value: [{ cmps_clientprofileid: cp, cmps_recordid: 'CP-001', cmps_isarchived: 125570001 }] } }
+      if (p.entityName === 'cmps_funders') {
+        const page = Number(p.$skiptoken || '0')
+        if (funderFailure === 'denied' || (funderFailure === 'partial' && page > 0)) return { success: false, error: 'Access denied' }
+        if (funderFailure === 'abort' && page > 0) controller.abort()
+        return { success: true, data: { value: funderPages[page], '@odata.nextLink': funderPages.length > page + 1 ? `/api/data/v9.2/cmps_funders?$skiptoken=${page + 1}` : undefined } }
+      }
       const row = { cmps_programenrollment1id: pe, cmps_recordid: 'PE-001', _cmps_clientid_value: cp, cmps_program: 100, cmps_funder: 200 }
-      if (newFunder) row._cmps_funder1_value = funder
+      if (lookupIds) return { success: true, data: { value: lookupIds.map((id, index) => ({ ...row, cmps_programenrollment1id: pe.slice(0, -1) + index, _cmps_funder1_value: id })) } }
+      if (newFunder) row._cmps_funder1_value = vocaFunderId
       if (newFunder && !noLabel) row['_cmps_funder1_value@OData.Community.Display.V1.FormattedValue'] = 'OVW Late-Life'
       if (staleLabel) row['cmps_funder1@OData.Community.Display.V1.FormattedValue'] = 'VOCA'
       return { success: true, data: { value: duplicate ? [row, row] : [row] } }
     } }) },
     '../../../.power/schemas/appschemas/dataSourcesInfo': { dataSourcesInfo: {} }, '../auth': { getAuthToken: () => 'test' },
-    '../dataverseRecordPages': { readDataverseRecordPages: async (_org, _table, query, _runtime, request) => (await request(query, '')).value },
+    '../../power.config.json': require('../../power.config.json'),
   }, { window: { location: { hostname: 'powerapps.example' } } })('reportDataverse')
-  return { calls, run: () => api.loadReportSnapshot({ ProgramEnrollment: ['RecordID', 'Program', 'Funder'] }, mapping.DEFAULT_REPORT_MAPPINGS, new AbortController().signal, () => {}) }
+  const required = { ProgramEnrollment: optionalFunder ? ['RecordID', 'Program'] : ['RecordID', 'Program', 'Funder'] }
+  const optional = optionalFunder ? { ProgramEnrollment: ['Funder'] } : {}
+  return { calls, run: () => api.loadReportSnapshot(required, mapping.DEFAULT_REPORT_MAPPINGS, controller.signal, () => {}, {}, optional) }
 }
 test('metadata-verified legacy funder fallback retains imported records with empty new lookup', async () => {
   const h = snapshotHarness(), snapshot = await h.run()
@@ -152,13 +172,58 @@ test('metadata-verified legacy funder fallback retains imported records with emp
   assert.match(h.calls.find((call) => call.parameters.entityName === 'cmps_programenrollment1s').parameters.$filter, /cmps_isarchived ne 125570000/)
 })
 test('new funder lookup takes precedence and its GUID is never treated as the funder label', async () => {
-  const snapshot = await snapshotHarness({ newFunder: true }).run()
+  const h = snapshotHarness({ newFunder: true, staleLabel: true })
+  const snapshot = await h.run()
   assert.equal(snapshot.unavailable.ProgramEnrollment, undefined)
   assert.equal(snapshot.tables.ProgramEnrollment[0].Funder, 'OVW-Late Life')
   assert.equal(snapshot.warnings.length, 0)
-  const stale = await snapshotHarness({ newFunder: true, staleLabel: true }).run()
-  assert.equal(stale.tables.ProgramEnrollment[0].Funder, 'OVW-Late Life')
-  assert.match((await snapshotHarness({ newFunder: true, noLabel: true }).run()).unavailable.ProgramEnrollment, /no display label/)
+  assert.equal(h.calls.some((call) => call.parameters.entityName === 'cmps_funders'), false)
+})
+test('missing lookup annotations resolve through one paged funder read with new funding taking precedence', async () => {
+  const h = snapshotHarness({ lookupIds: [vocaFunderId, ovwFunderId, vocaFunderId], funderPages: [[funderRecord(vocaFunderId, 'VOCA')], [funderRecord(ovwFunderId, 'OVW Late-Life')]] })
+  const snapshot = await h.run()
+  assert.equal(snapshot.unavailable.ProgramEnrollment, undefined)
+  assert.deepEqual(Array.from(snapshot.tables.ProgramEnrollment, (row) => row.Funder), ['VOCA', 'OVW-Late Life', 'VOCA'])
+  const reads = h.calls.filter((call) => call.parameters.entityName === 'cmps_funders')
+  assert.equal(reads.length, 2)
+  assert.deepEqual(reads.map(({ parameters }) => parameters.$skiptoken), [undefined, '1'])
+  for (const { parameters } of reads) {
+    assert.equal(parameters.$select, 'cmps_funderid,cmps_name')
+    assert.doesNotMatch(parameters.$filter || '', /(?:active|archived)/i)
+  }
+})
+
+for (const [scenario, options, match] of [
+  ['a missing name', {}, /no display label/],
+  ['a blank name', { funderPages: [[funderRecord(vocaFunderId, ' ')]] }, /no display label/],
+  ['a GUID supplied as the name', { funderPages: [[funderRecord(vocaFunderId, vocaFunderId)]] }, /no display label/],
+  ['denied access', { funderFailure: 'denied' }, /Access denied/],
+  ['an incorrect target', { funderFailure: 'wrong-target' }, /does not target cmps_funders/],
+  ['an incorrect name column type', { funderFailure: 'wrong-name-type' }, /cmps_name/],
+  ['an incomplete read', { funderFailure: 'partial', funderPages: [[funderRecord(vocaFunderId, 'VOCA')], []] }, /Access denied/],
+  ['a duplicate master record', { funderPages: [[funderRecord(vocaFunderId, 'VOCA')], [funderRecord(vocaFunderId, 'VOCA')]] }, /invalid or repeated row/],
+]) test(`funder lookup remains unavailable for ${scenario}`, async () => {
+  const snapshot = await snapshotHarness({ newFunder: true, noLabel: true, ...options }).run()
+  assert.match(snapshot.unavailable.ProgramEnrollment, match)
+  assert.equal(snapshot.tables.ProgramEnrollment, undefined)
+})
+
+test('aborting during funder paging cancels the report', async () => {
+  const h = snapshotHarness({ newFunder: true, noLabel: true, funderFailure: 'abort', funderPages: [[funderRecord(vocaFunderId, 'VOCA')], []] })
+  await assert.rejects(h.run(), { name: 'AbortError' })
+})
+
+test('optional enrollment funding resolves when available and keeps the cohort if the master read is denied', async () => {
+  const options = { optionalFunder: true, newFunder: true, noLabel: true }
+  const success = await snapshotHarness({ ...options, funderPages: [[funderRecord(vocaFunderId, 'OVW Late-Life')]] }).run()
+  assert.equal(success.unavailableFields?.['ProgramEnrollment.Funder'], undefined)
+  assert.equal(success.tables.ProgramEnrollment[0].Funder, 'OVW-Late Life')
+  const denied = await snapshotHarness({ ...options, funderFailure: 'denied' }).run()
+  assert.equal(denied.unavailable.ProgramEnrollment, undefined)
+  assert.match(denied.unavailableFields?.['ProgramEnrollment.Funder'], /Access denied/)
+  assert.equal(denied.tables.ProgramEnrollment[0].Funder, null)
+  assert.equal(denied.tables.ProgramEnrollment[0].Program, 'CAAFA Outreach')
+  assert.equal(denied.tables.documents[0].RecordId, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb')
 })
 for (const [options, match] of [[{ missing: true }, /not in current metadata/], [{ duplicate: true }, /invalid or repeated row/], [{ wrongTarget: true }, /does not target/]]) test(`snapshot marks affected sections unavailable for ${Object.keys(options)[0]}`, async () => {
   const snapshot = await snapshotHarness(options).run()

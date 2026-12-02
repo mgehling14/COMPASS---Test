@@ -15,6 +15,10 @@ const local = () => typeof window !== 'undefined' && ['localhost', '127.0.0.1'].
 const cleanGuid = (value: unknown) => String(value || '').replace(/[{}]/g, '').trim().toLowerCase()
 const GUID = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i
 const IDENTIFIER = /^[a-z][a-z\d_]*$/i
+const FORMATTED_VALUE = '@OData.Community.Display.V1.FormattedValue'
+const FUNDER_LOOKUP = 'cmps_funder1'
+const FUNDER_REFERENCE = '_cmps_funder1_value'
+const FUNDER_TABLE = 'cmps_funders'
 const payloadRows = (payload: any): ReportRow[] => { const rows = Array.isArray(payload) ? payload : payload?.value; if (!Array.isArray(rows)) throw new Error('Dataverse returned an invalid report page.'); return rows }
 async function read(table: string, parameters: Record<string, unknown>, signal: AbortSignal, override = ''): Promise<any> {
   signal.throwIfAborted()
@@ -40,11 +44,36 @@ export async function readReportSchema(alias: string, signal: AbortSignal): Prom
   if (rows.length !== 1 || !IDENTIFIER.test(schema.PrimaryIdAttribute || '') || !IDENTIFIER.test(schema.LogicalName || '') || !Array.isArray(schema.Attributes)) throw new Error(`Cannot verify schema for ${alias}.`)
   return schema
 }
-async function checkLookup(schema: ReportSchema, field: string, targetAlias: string, signal: AbortSignal): Promise<void> {
+async function checkLookup(schema: ReportSchema, field: string, targetAlias: string, signal: AbortSignal): Promise<ReportSchema> {
   if (!IDENTIFIER.test(field) || schema.Attributes.find((attribute) => attribute.LogicalName === field)?.AttributeType !== 'Lookup') throw new Error(`Unverified lookup ${field}.`)
   const target = await readReportSchema(targetAlias, signal)
   const rows = payloadRows(await read(`EntityDefinitions(LogicalName='${schema.LogicalName}')/Attributes/Microsoft.Dynamics.CRM.LookupAttributeMetadata`, { '$select': 'LogicalName,Targets', '$filter': `LogicalName eq '${field}'` }, signal))
   if (rows.length !== 1 || !(rows[0].Targets as string[])?.includes(target.LogicalName)) throw new Error(`${field} does not target ${targetAlias}.`)
+  return target
+}
+function funderSourceColumns(schema: ReportSchema): string[] {
+  if (!schema.Attributes.some((attribute) => attribute.LogicalName === FUNDER_LOOKUP && attribute.AttributeType === 'Lookup')) throw new Error(`Unverified lookup ${FUNDER_LOOKUP}.`)
+  return schema.Attributes.some((attribute) => attribute.LogicalName === 'cmps_funder' && attribute.AttributeType === 'Picklist') ? [FUNDER_LOOKUP, 'cmps_funder'] : [FUNDER_LOOKUP]
+}
+function funderDisplayName(value: unknown): string {
+  return typeof value === 'string' && !GUID.test(cleanGuid(value)) ? value.trim() : ''
+}
+function funderAnnotation(row: ReportRow): string {
+  return funderDisplayName(row[`${FUNDER_REFERENCE}${FORMATTED_VALUE}`]) || funderDisplayName(row[`${FUNDER_LOOKUP}${FORMATTED_VALUE}`])
+}
+async function readFunderLabels(schema: ReportSchema, signal: AbortSignal): Promise<Map<string, string>> {
+  if (schema.LogicalName !== 'cmps_funder' || schema.PrimaryIdAttribute !== 'cmps_funderid' || !schema.Attributes.some((attribute) => attribute.LogicalName === 'cmps_name' && attribute.AttributeType === 'String')) throw new Error(`Cannot verify cmps_name in ${FUNDER_TABLE} metadata.`)
+  const id = schema.PrimaryIdAttribute
+  // Historical enrollments can reference inactive funders.
+  // deferred(funder directory exceeds one normal page, filter by distinct requested lookup IDs)
+  const records = await readDataverseRecordPages(organization(), FUNDER_TABLE, { '$select': `${id},cmps_name`, '$orderby': `${id} asc` }, !local(), (parameters, url) => read(FUNDER_TABLE, parameters, signal, url))
+  const names = new Map<string, string>()
+  for (const row of records) {
+    const guid = cleanGuid(row[id])
+    if (!GUID.test(guid) || names.has(guid)) throw new Error(`${FUNDER_TABLE} returned an invalid or repeated row; funder labels could not be verified.`)
+    names.set(guid, funderDisplayName(row.cmps_name))
+  }
+  return names
 }
 async function choices(schema: ReportSchema, fields: string[], signal: AbortSignal): Promise<Record<string, Record<string, string>>> {
   const options: Record<string, Record<string, string>> = {}
@@ -59,13 +88,20 @@ async function choices(schema: ReportSchema, fields: string[], signal: AbortSign
   }
   return options
 }
-function mappedValue(row: ReportRow, field: string, schema: ReportSchema, labels: Record<string, Record<string, string>>, preserveTime = false): unknown {
+function mappedValue(row: ReportRow, field: string, schema: ReportSchema, labels: Record<string, Record<string, string>>, preserveTime = false, funderLabels?: Map<string, string> | string): unknown {
   const attribute = schema.Attributes.find((column) => column.LogicalName === field)!
   const rawField = attribute.AttributeType === 'Lookup' ? `_${field}_value` : field
   const raw = row[rawField]
   if (raw === null || raw === undefined || raw === '') return null
-  const annotation = '@OData.Community.Display.V1.FormattedValue'
-  const formatted = row[`${rawField}${annotation}`] ?? row[`${field}${annotation}`]
+  if (field === FUNDER_LOOKUP && attribute.AttributeType === 'Lookup') {
+    const annotated = funderAnnotation(row)
+    if (annotated) return legacyLabel(annotated)
+    if (typeof funderLabels === 'string') throw new Error(`Could not verify ${FUNDER_LOOKUP} display labels: ${funderLabels}`)
+    const name = funderLabels?.get(cleanGuid(raw))
+    if (!name) throw new Error(`Lookup ${FUNDER_LOOKUP} has no display label in the funder master table.`)
+    return legacyLabel(name)
+  }
+  const formatted = row[`${rawField}${FORMATTED_VALUE}`] ?? row[`${field}${FORMATTED_VALUE}`]
   if (attribute.AttributeType === 'Lookup') {
     if (!formatted && raw) throw new Error(`Lookup ${field} has no display label; its GUID must not be interpreted as a funder name.`)
     return formatted ? legacyLabel(String(formatted)) : null
@@ -92,6 +128,7 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
   if (names.some((name) => mappings[name]?.householdLookup) && !names.includes('Household')) names.unshift('Household')
   const eligibleIds: Record<string, Set<string>> = {}
   const enrollmentClients = new Map<string, string>()
+  let funderMasterLabels: Promise<Map<string, string>> | undefined
   const priority = (name: string) => name === 'Client_Profile' ? 0 : name === 'ProgramEnrollment' ? 1 : name === 'Household' ? 2 : 3
   for (const name of names.sort((a, b) => priority(a) - priority(b))) {
     signal.throwIfAborted()
@@ -121,8 +158,7 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
         if (!field.startsWith('$')) physical.add(field)
         else if (field === '$hours') physical.add('cmps_minutes')
         else if (field === '$funder') {
-          physical.add('cmps_funder1')
-          if (schema.Attributes.some((attribute) => attribute.LogicalName === 'cmps_funder' && attribute.AttributeType === 'Picklist')) physical.add('cmps_funder')
+          for (const column of funderSourceColumns(schema)) physical.add(column)
         }
         else if (!['$id', '$enrollmentLabel'].includes(field)) throw new Error(`Unknown derived reporting field ${field}.`)
       }
@@ -139,9 +175,11 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
         if (wanted.has(legacy)) continue
         try {
           const field = mappingField(mapping, legacy)
-          if (!IDENTIFIER.test(field) || !schema.Attributes.some((attribute) => attribute.LogicalName === field)) throw new Error(`${name}.${legacy}: mapped column ${field || '(not mapped)'} is not in current metadata.`)
-          Object.assign(labels, await choices(schema, [field], signal))
-          physical.add(field); wanted.add(legacy); optional.add(legacy)
+          const columns = field === '$funder' ? funderSourceColumns(schema) : [field]
+          if (columns.some((column) => !IDENTIFIER.test(column) || !schema.Attributes.some((attribute) => attribute.LogicalName === column))) throw new Error(`${name}.${legacy}: mapped column ${field || '(not mapped)'} is not in current metadata.`)
+          Object.assign(labels, await choices(schema, columns, signal))
+          for (const column of columns) physical.add(column)
+          wanted.add(legacy); optional.add(legacy)
         } catch (error) {
           signal.throwIfAborted()
           ;(result.unavailableFields ||= {})[`${name}.${legacy}`] = String((error as Error)?.message || error)
@@ -178,6 +216,17 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
         if (name === 'ProgramEnrollment') enrollmentClients.set(cleanGuid(row[schema.PrimaryIdAttribute]), profile)
         return true
       })
+      let funderLabels: Map<string, string> | string | undefined
+      if (physical.has(FUNDER_LOOKUP) && eligible.some((row) => row[FUNDER_REFERENCE] && !funderAnnotation(row))) {
+        try {
+          const target = await checkLookup(schema, FUNDER_LOOKUP, FUNDER_TABLE, signal)
+          funderLabels = await (funderMasterLabels ??= readFunderLabels(target, signal))
+        } catch (error) {
+          signal.throwIfAborted()
+          // Decode this alongside each field so optional funding can fail independently.
+          funderLabels = String((error as Error)?.message || error)
+        }
+      }
       const parents = new Map((result.tables.ProgramEnrollment || []).map((row) => [row.RecordID, row]))
       const output: ReportRow[] = []
       let funderFallbacks = 0
@@ -187,15 +236,19 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
           const field = mappingField(mapping, legacy)
           if (field === '$id') row[legacy] = cleanGuid(raw[schema.PrimaryIdAttribute])
           else if (field === '$hours') row[legacy] = raw.cmps_minutes === null || raw.cmps_minutes === undefined ? null : Number(raw.cmps_minutes) / 60
-          else if (field === '$funder') {
-            row[legacy] = raw._cmps_funder1_value ? mappedValue(raw, 'cmps_funder1', schema, labels) : physical.has('cmps_funder') ? mappedValue(raw, 'cmps_funder', schema, labels) : null
-            if (!raw._cmps_funder1_value && row[legacy]) funderFallbacks++
-          }
           else if (field === '$enrollmentLabel') { const parent = parents.get(cleanGuid(raw[`_${mapping.enrollmentLookup}_value`])); row[legacy] = parent?.Program ? `${parent.Program} | ${result.displayIds[String(parent.RecordID)]}` : null }
           else {
             try {
-              const time = (name === 'Services' && legacy.toLowerCase() === 'time') || (name === 'Helpline' && legacy.toLowerCase() === 'timeofcontact')
-              row[legacy] = legacyDemographicLabel(name, legacy, mappedValue(raw, field, schema, labels, time))
+              if (field === '$funder') {
+                if (raw[FUNDER_REFERENCE]) row[legacy] = mappedValue(raw, FUNDER_LOOKUP, schema, labels, false, funderLabels)
+                else {
+                  row[legacy] = physical.has('cmps_funder') ? mappedValue(raw, 'cmps_funder', schema, labels) : null
+                  if (row[legacy]) funderFallbacks++
+                }
+              } else {
+                const time = (name === 'Services' && legacy.toLowerCase() === 'time') || (name === 'Helpline' && legacy.toLowerCase() === 'timeofcontact')
+                row[legacy] = legacyDemographicLabel(name, legacy, mappedValue(raw, field, schema, labels, time, funderLabels))
+              }
             }
             catch (error) {
               if (!optional.has(legacy)) throw error
