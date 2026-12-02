@@ -61,10 +61,15 @@ async function choices(schema: ReportSchema, fields: string[], signal: AbortSign
 }
 function mappedValue(row: ReportRow, field: string, schema: ReportSchema, labels: Record<string, Record<string, string>>, preserveTime = false): unknown {
   const attribute = schema.Attributes.find((column) => column.LogicalName === field)!
-  const raw = attribute.AttributeType === 'Lookup' ? row[`_${field}_value`] : row[field]
+  const rawField = attribute.AttributeType === 'Lookup' ? `_${field}_value` : field
+  const raw = row[rawField]
   if (raw === null || raw === undefined || raw === '') return null
-  const formatted = row[`${field}@OData.Community.Display.V1.FormattedValue`]
-  if (attribute.AttributeType === 'Lookup') { if (!formatted && row[`_${field}_value`]) throw new Error(`Lookup ${field} has no display label; its GUID must not be interpreted as a funder name.`); return formatted ? legacyLabel(String(formatted)) : null }
+  const annotation = '@OData.Community.Display.V1.FormattedValue'
+  const formatted = row[`${rawField}${annotation}`] ?? row[`${field}${annotation}`]
+  if (attribute.AttributeType === 'Lookup') {
+    if (!formatted && raw) throw new Error(`Lookup ${field} has no display label; its GUID must not be interpreted as a funder name.`)
+    return formatted ? legacyLabel(String(formatted)) : null
+  }
   if (attribute.AttributeType === 'Picklist' || attribute.AttributeTypeName?.Value === 'MultiSelectPicklistType') {
     if (labels[field]) {
       const values = String(raw).split(',').map((value) => labels[field][value.trim()])

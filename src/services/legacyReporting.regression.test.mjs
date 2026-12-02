@@ -115,7 +115,7 @@ test('group filters evaluate aggregates over the whole group, not its first reco
   assert.equal(expressions.evaluateRdl('=Round(3.5)', context()), 4)
 })
 
-function snapshotHarness({ missing = false, duplicate = false, wrongTarget = false, noLabel = false, newFunder = false } = {}) {
+function snapshotHarness({ missing = false, duplicate = false, wrongTarget = false, noLabel = false, newFunder = false, staleLabel = false } = {}) {
   const calls = [], cp = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', pe = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', funder = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
   const schemas = {
     cmps_clientprofiles: { LogicalName: 'cmps_clientprofile', PrimaryIdAttribute: 'cmps_clientprofileid', Attributes: [['cmps_recordid', 'String'], ['cmps_name', 'String'], ['cmps_isarchived', 'Picklist']] },
@@ -131,7 +131,10 @@ function snapshotHarness({ missing = false, duplicate = false, wrongTarget = fal
       if (p.entityName.includes('LookupAttributeMetadata')) return { success: true, data: { value: [{ LogicalName: 'cmps_clientid', Targets: [wrongTarget ? 'wrong' : 'cmps_clientprofile'] }] } }
       if (p.entityName.includes('PicklistAttributeMetadata')) return { success: true, data: { value: [{ LogicalName: 'cmps_program', OptionSet: { Options: [{ Value: 100, Label: { UserLocalizedLabel: { Label: 'DV Outreach' } } }] } }, { LogicalName: 'cmps_funder', OptionSet: { Options: [{ Value: 200, Label: { UserLocalizedLabel: { Label: 'VOCA' } } }] } }] } }
       if (p.entityName === 'cmps_clientprofiles') return { success: true, data: { value: [{ cmps_clientprofileid: cp, cmps_recordid: 'CP-001', cmps_isarchived: 125570001 }] } }
-      const row = { cmps_programenrollment1id: pe, cmps_recordid: 'PE-001', _cmps_clientid_value: cp, cmps_program: 100, cmps_funder: 200, ...(newFunder ? { _cmps_funder1_value: funder, ...(!noLabel ? { 'cmps_funder1@OData.Community.Display.V1.FormattedValue': 'OVW Late-Life' } : {}) } : {}) }
+      const row = { cmps_programenrollment1id: pe, cmps_recordid: 'PE-001', _cmps_clientid_value: cp, cmps_program: 100, cmps_funder: 200 }
+      if (newFunder) row._cmps_funder1_value = funder
+      if (newFunder && !noLabel) row['_cmps_funder1_value@OData.Community.Display.V1.FormattedValue'] = 'OVW Late-Life'
+      if (staleLabel) row['cmps_funder1@OData.Community.Display.V1.FormattedValue'] = 'VOCA'
       return { success: true, data: { value: duplicate ? [row, row] : [row] } }
     } }) },
     '../../../.power/schemas/appschemas/dataSourcesInfo': { dataSourcesInfo: {} }, '../auth': { getAuthToken: () => 'test' },
@@ -150,8 +153,11 @@ test('metadata-verified legacy funder fallback retains imported records with emp
 })
 test('new funder lookup takes precedence and its GUID is never treated as the funder label', async () => {
   const snapshot = await snapshotHarness({ newFunder: true }).run()
+  assert.equal(snapshot.unavailable.ProgramEnrollment, undefined)
   assert.equal(snapshot.tables.ProgramEnrollment[0].Funder, 'OVW-Late Life')
   assert.equal(snapshot.warnings.length, 0)
+  const stale = await snapshotHarness({ newFunder: true, staleLabel: true }).run()
+  assert.equal(stale.tables.ProgramEnrollment[0].Funder, 'OVW-Late Life')
   assert.match((await snapshotHarness({ newFunder: true, noLabel: true }).run()).unavailable.ProgramEnrollment, /no display label/)
 })
 for (const [options, match] of [[{ missing: true }, /not in current metadata/], [{ duplicate: true }, /invalid or repeated row/], [{ wrongTarget: true }, /does not target/]]) test(`snapshot marks affected sections unavailable for ${Object.keys(options)[0]}`, async () => {
