@@ -5,10 +5,16 @@ import vm from 'node:vm'
 import { randomUUID } from 'node:crypto'
 import ts from 'typescript'
 
+// Keep generated examples on the same business date used by the validation fixtures.
+class FixtureDate extends Date {
+  constructor(...args) { if (args.length) super(...args); else super('2026-12-01T19:00:00Z') }
+  static now() { return Date.parse('2026-12-01T19:00:00Z') }
+}
+
 function load(file, imports = {}) {
   const module = { exports: {} }
   const code = ts.transpileModule(readFileSync(new URL(file, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  vm.runInNewContext(code, { module, exports: module.exports, structuredClone, Intl, Date, crypto: { randomUUID }, require: id => { if (!(id in imports)) throw Error('Unexpected runtime dependency: ' + id); return imports[id] } })
+  vm.runInNewContext(code, { module, exports: module.exports, structuredClone, Intl, Date: FixtureDate, crypto: { randomUUID }, require: id => { if (!(id in imports)) throw Error('Unexpected runtime dependency: ' + id); return imports[id] } })
   return module.exports
 }
 const catalog = load('wave2PreviewModel.ts'), sources = load('wave2OperationsSources.ts')

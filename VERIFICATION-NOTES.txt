@@ -1,6 +1,11 @@
 COMPASS collaboration policy — continuous-sync revision
 November 20, 2026
 
+Release validation follow-up — December 2, 2026 (America/Phoenix)
+- Resumed the user-authorized manager-layout deployment after the session interruption. Published layout checkpoint 449fa5a to shared main after successfully fetching and confirming main ancestry. Sandbox was not replaced while release checks were running.
+- The broader release suite exposed a time-dependent Wave 2 fixture issue: generated ATO examples used the current December 2 business date while the test's validator was explicitly fixed at December 1. Reproduced the identical failure on previously deployed 8cde809. Pinned only the test VM's default Date/Date.now to December 1 at noon Phoenix, preserving explicit date constructor arguments and all production date validation. This repairs fixture determinism rather than suppressing the assertion or changing application behavior.
+- After the fixture correction, lint and all 84 targeted Impact/Program/Drilldown/chart/Wave 2 tests passed. The manager-layout production build also passed. A fresh clean-main release is built and checked again before PAC upload.
+
 Program Impact manager dashboard layout — December 1, 2026 (America/Phoenix)
 - User clarified that Program Impact is a manager dashboard: it now appears as an always-visible section after Active Client Roster and Service Drilldown, with My Impact's section heading, KPI cards and shared clickable donut charts. It loads automatically when program access is available; no accordion expansion is needed. Its independent cadence/program controls and all existing calculations/drilldowns remain.
 - Visibility uses the existing manager/director approval-role check or role-administration access. Staff-only and supervisor-only roles do not render or start Program Impact loads. Existing authorized-program filtering and record viewer permission checks remain in place.
