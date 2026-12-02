@@ -38,7 +38,7 @@ function loaderHarness(extraServices = []) {
   const queries = [], cacheKeys = []
   const { from } = serviceDrilldownDateBounds(dateRange)
   const enrollment = { cmps_programenrollment1id: 'e1', cmps_recordid: 'PE-1', cmps_program: 125570000, cmps_servicestartdate: '2025-01-01', cmps_serviceenddate: '2026-11-30', _cmps_clientid_value: 'c1' }
-  const service = { cmps_servicesid: 's1', cmps_recordid: 'SV-1', cmps_createdby: 'Alex', cmps_dateofservice: from, cmps_minutes: 45, cmps_servicecategory: 125570000, cmps_service: 125570000, cmps_additionalservicedetail: 125570009, cmps_additionalservicedetailother: 'Custom detail', cmps_funder: 125570000, cmps_servicenotes: 'Notes', _cmps_programenrollment_value: 'e1' }
+  const service = { cmps_servicesid: 's1', cmps_recordid: 'SV-1', cmps_createdby: 'Alex', cmps_dateofservice: from, cmps_minutes: 45, cmps_servicecategory: 125570000, cmps_service: 125570000, cmps_additionalservicedetail: 125570009, cmps_additionalservicedetailother: 'Custom detail', cmps_wheredidyourefer: 125570000, cmps_funder: 125570000, cmps_servicenotes: 'Notes', _cmps_programenrollment_value: 'e1' }
   const mocks = {
     './impactMetrics': {
       readImpactRows: async (table, query) => {
@@ -51,7 +51,7 @@ function loaderHarness(extraServices = []) {
     './impactLoadCache': { readSharedCachedImpact: (_cache, key, signal, load) => { cacheKeys.push(key); return load(signal) } },
     './archive': { excludeArchived: (filter) => `(${filter}) and cmps_isarchived ne 125570000` },
     './programEnrollment': { PROGRAM_ENROLLMENT_FIELDS: [{ field: 'cmps_program', options: ['DV Shelter', 'DV Outreach'] }] },
-    './services': { SERVICE_CATEGORY_OPTIONS: ['Housing'], SERVICE_OPTIONS: ['Shelter'], SERVICE_ADDITIONAL_DETAIL_CHOICES: [{ value: 125570009, label: 'Other' }], FUNDER_OPTIONS: ['Grant'] },
+    './services': { SERVICE_CATEGORY_OPTIONS: ['Housing'], SERVICE_OPTIONS: ['Shelter'], SERVICE_ADDITIONAL_DETAIL_CHOICES: [{ value: 125570009, label: 'Other' }], FUNDER_OPTIONS: ['Grant'], WHERE_DID_YOU_REFER_OPTIONS: ['Housing destination'] },
     './serviceDrilldownModel': { scopeServiceDrilldown },
   }
   const source = readFileSync(new URL('./serviceDrilldown.ts', import.meta.url), 'utf8')
@@ -71,6 +71,7 @@ test('Loader applies program, service date and creator filters and includes ende
   assert.equal(rows[0].enrollmentRecordId, 'PE-1')
   assert.equal(rows[0].serviceDetail, 'Custom detail')
   assert.equal(rows[0].funder, 'Grant')
+  assert.equal(rows[0].referralDestination, 'Housing destination')
   assert.equal(rows[0].minutes, 45)
   assert.match(queries[0].query.$filter, /cmps_program eq 125570000/)
   assert.doesNotMatch(queries[0].query.$filter, /cmps_serviceenddate eq null/)

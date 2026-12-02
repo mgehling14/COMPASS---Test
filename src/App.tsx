@@ -6458,7 +6458,7 @@ useEffect(() => {
     setSelectedAppNav('programs'); setSelectedHubPages((current) => ({ ...current, [selectedHub.id]: 'search' }))
     void openServicesDetail(row.serviceId, row.serviceRecordId, true, true); return true
   }
-  function openRosterBedRecord(row: ActiveRosterRow): boolean {
+  function openRosterBedRecord(row: Pick<ActiveRosterRow, 'bedEnrollmentId' | 'bedEnrollmentRecordId'>): boolean {
     if (!selectedHub || !canAccessClientFormAction('Bed Enrollment', 'view')) return false
     setSelectedAppNav('programs'); setSelectedHubPages((current) => ({ ...current, [selectedHub.id]: 'search' }))
     void openBedEnrollmentDetail(row.bedEnrollmentId, row.bedEnrollmentRecordId, true); return true

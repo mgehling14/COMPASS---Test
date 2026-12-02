@@ -6,6 +6,7 @@ import { prefetchClientProfileDetailRecords } from './clientProfile'
 import type { ImpactHelplineRecord, ImpactMetrics, ImpactPeriod, ImpactServiceRecord } from './impactMath'
 import ActiveClientRoster from './ActiveClientRosterPanel'
 import ServiceDrilldownPanel from './ServiceDrilldownPanel'
+import ProgramImpactPanel from './ProgramImpactPanel'
 import type { ActiveRosterRow } from './activeClientRoster'
 
 type DetailSelection = { title: string; services?: ImpactServiceRecord[]; calls?: ImpactHelplineRecord[] }
@@ -22,7 +23,7 @@ type Props = {
   onOpenRosterClient: (row: ActiveRosterRow) => boolean
   onOpenRosterProgramEnrollment: (row: Pick<ActiveRosterRow, 'enrollmentId' | 'enrollmentRecordId'>) => boolean
   onOpenRosterService: (row: Pick<ActiveRosterRow, 'serviceId' | 'serviceRecordId'>) => boolean
-  onOpenRosterBedEnrollment: (row: ActiveRosterRow) => boolean
+  onOpenRosterBedEnrollment: (row: Pick<ActiveRosterRow, 'bedEnrollmentId' | 'bedEnrollmentRecordId'>) => boolean
 }
 type Slice = { label: string; value: number; color: string }
 const COLORS = ['#15766f', '#76a84a', '#d1843d', '#4f7894', '#a46783', '#8d8153', '#687c53', '#697bb3', '#9b6848', '#6c9a90']
@@ -159,6 +160,7 @@ export default function ImpactManagementPanel({ staffName, canViewTeamServices, 
         <p className="impact-data-note">Counts use unique service and helpline record IDs. Service hours are calculated from recorded service minutes; clients served are distinct client profiles linked to your services.</p>
       </>}
     </section>
+    <ProgramImpactPanel staffName={staffName} canViewTeam={canViewTeamServices} authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={(row) => onOpenRosterService({ serviceId: row.id, serviceRecordId: row.recordId })} onOpenHelpline={onOpenHelpline} onOpenBed={(row) => onOpenRosterBedEnrollment({ bedEnrollmentId: row.id, bedEnrollmentRecordId: row.recordId })} />
     <ActiveClientRoster authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenRosterClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={onOpenRosterService} onOpenBedEnrollment={onOpenRosterBedEnrollment} />
     <ServiceDrilldownPanel staffName={staffName} canViewTeam={canViewTeamServices} authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={(row) => onOpenRosterService({ serviceId: row.id, serviceRecordId: row.recordId })} />
     {detail ? <div className="impact-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null) }}><section className="panel impact-dialog" role="dialog" aria-modal="true" aria-labelledby="impact-dialog-title"><header className="impact-dialog-header"><div><p className="eyebrow">My Impact detail</p><h2 id="impact-dialog-title">{detail.title}</h2><p className="hint">{detail.services?.length ?? detail.calls?.length ?? 0} record(s) contribute to this selection.</p></div><button type="button" className="secondary" onClick={() => setDetail(null)}>Close</button></header>

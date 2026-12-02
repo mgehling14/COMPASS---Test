@@ -1,7 +1,7 @@
 import type { ImpactServiceRecord } from './impactMath'
 
 export type ServiceDrilldownRow = ImpactServiceRecord & {
-  staff: string; enrollmentRecordId: string; programStartDate: string; programEndDate: string; serviceDetail: string; funder: string; notes: string
+  staff: string; enrollmentRecordId: string; programStartDate: string; programEndDate: string; serviceDetail: string; funder: string; notes: string; referralDestination?: string
 }
 export type ServiceDrilldownScope = { staffName: string; canViewTeam: boolean; programs: string[] }
 const normalize = (value: string) => value.trim().toLocaleLowerCase()
