@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import SortableRecordTable from './SortableRecordTable'
 import type { ServiceDrilldownRow } from './serviceDrilldownModel'
+import type { ImpactServiceRecord } from './impactMath'
 
 export type ServiceDrilldownRecordActions = {
   onOpenClient: (clientId: string, recordId: string) => boolean
   onOpenProgramEnrollment: (row: Pick<ServiceDrilldownRow, 'enrollmentId' | 'enrollmentRecordId'>) => boolean
-  onOpenService: (row: ServiceDrilldownRow) => boolean
+  onOpenService: (row: ImpactServiceRecord) => boolean
 }
 const serviceHours = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 2 })
 function formatDate(value: string) {

@@ -58,16 +58,16 @@ async function loadStaffImpactUncached(staffName: string, period: ImpactPeriod, 
   const escape = (value: string) => value.replaceAll("'", "''")
   const filters = (dateField: string) => excludeArchived(`cmps_createdby eq '${escape(staff)}' and ${dateField} ge ${from} and ${dateField} lt ${toExclusive}`)
   const [serviceRows, helplineRows] = await Promise.all([
-    readRows(SERVICE_TABLE, { '$select': 'cmps_servicesid,cmps_recordid,cmps_dateofservice,cmps_minutes,cmps_servicecategory,cmps_service,_cmps_programenrollment_value,cmps_createdby,cmps_isarchived', '$filter': filters('cmps_dateofservice'), '$orderby': 'cmps_dateofservice desc' }, signal),
+    readRows(SERVICE_TABLE, { '$select': 'cmps_servicesid,cmps_recordid,cmps_dateofservice,cmps_minutes,cmps_servicecategory,cmps_service,cmps_meetingmode,_cmps_programenrollment_value,cmps_createdby,cmps_isarchived', '$filter': filters('cmps_dateofservice'), '$orderby': 'cmps_dateofservice desc' }, signal),
     readRows(HELPLINE_TABLE, { '$select': 'cmps_helplineid,cmps_recordid,cmps_dateofcontact,cmps_contacttype,cmps_program,_cmps_cpid_value,cmps_createdby,cmps_isarchived', '$filter': filters('cmps_dateofcontact'), '$orderby': 'cmps_dateofcontact desc' }, signal),
   ])
   const scopedServices = serviceRows.filter((row) => String(row.cmps_createdby || '').trim().toLocaleLowerCase() === staff.toLocaleLowerCase() && Number(row.cmps_isarchived) !== 125570000)
   const services = scopedServices.map((row): ImpactServiceRecord => {
     const enrollmentId = cleanId(row._cmps_programenrollment_value)
-    return { id: cleanId(row.cmps_servicesid), recordId: String(row.cmps_recordid || '').trim(), date: String(row.cmps_dateofservice || '').slice(0, 10), category: getLabel(row, 'cmps_servicecategory') || 'Uncategorized', service: getLabel(row, 'cmps_service') || 'Unspecified', minutes: Math.max(0, Number(row.cmps_minutes) || 0), enrollmentId, clientId: '', clientRecordId: '', clientName: '', program: '' }
+    return { id: cleanId(row.cmps_servicesid), recordId: String(row.cmps_recordid || '').trim(), date: String(row.cmps_dateofservice || '').slice(0, 10), category: getLabel(row, 'cmps_servicecategory') || 'Uncategorized', service: getLabel(row, 'cmps_service') || 'Unspecified', minutes: Math.max(0, Number(row.cmps_minutes) || 0), contactMethod: getLabel(row, 'cmps_meetingmode'), enrollmentId, clientId: '', clientRecordId: '', clientName: '', program: '' }
   }).filter((row) => row.id)
   const calls = helplineRows.filter((row) => String(row.cmps_createdby || '').trim().toLocaleLowerCase() === staff.toLocaleLowerCase() && Number(row.cmps_isarchived) !== 125570000).map((row): ImpactHelplineRecord => ({ id: cleanId(row.cmps_helplineid), recordId: String(row.cmps_recordid || '').trim(), date: String(row.cmps_dateofcontact || '').slice(0, 10), contactType: getLabel(row, 'cmps_contacttype') || 'Helpline call', program: getLabel(row, 'cmps_program'), clientId: cleanId(row._cmps_cpid_value) })).filter((row) => row.id)
-  return { ...summarizeImpact(services, calls), clientsServed: 0, clientCountReady: false }
+  return { ...summarizeImpact(services, calls), clientsServed: 0, clientCountReady: false, callCountReady: false }
 }
 
 export function loadStaffImpact(staffName: string, period: ImpactPeriod, signal: AbortSignal): Promise<ImpactMetrics> {

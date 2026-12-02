@@ -3,7 +3,7 @@ import { serviceDrilldownDateBounds, type ServiceDrilldownDateRange } from './se
 import { readSharedCachedImpact } from './impactLoadCache'
 import { excludeArchived } from './archive'
 import { PROGRAM_ENROLLMENT_FIELDS } from './programEnrollment'
-import { SERVICE_CATEGORY_OPTIONS, SERVICE_OPTIONS, SERVICE_ADDITIONAL_DETAIL_CHOICES, FUNDER_OPTIONS, WHERE_DID_YOU_REFER_OPTIONS } from './services'
+import { SERVICE_CATEGORY_OPTIONS, SERVICE_OPTIONS, SERVICE_ADDITIONAL_DETAIL_CHOICES, FUNDER_OPTIONS, WHERE_DID_YOU_REFER_OPTIONS, MEETING_MODE_OPTIONS } from './services'
 import { scopeServiceDrilldown, type ServiceDrilldownRow, type ServiceDrilldownScope } from './serviceDrilldownModel'
 
 const programs = PROGRAM_ENROLLMENT_FIELDS.find((field) => field.field === 'cmps_program')?.options || []
@@ -44,7 +44,7 @@ export async function loadServiceDrilldown(scope: ServiceDrilldownScope, range: 
     const byEnrollment = new Map(enrollments.filter((row) => Number(row.cmps_isarchived) !== 125570000 && allowed.has(label(row, 'cmps_program', programs).toLowerCase())).map((row) => [id(row.cmps_programenrollment1id), row]))
     const staffFilter = scope.canViewTeam ? '' : ` and cmps_createdby eq '${scope.staffName.trim().replaceAll("'", "''")}'`
     const services = await readChunks([...byEnrollment.keys()].filter(Boolean), (ids) => readImpactRows('cmps_serviceses', {
-      '$select': 'cmps_servicesid,cmps_recordid,cmps_createdby,cmps_dateofservice,cmps_minutes,cmps_servicecategory,cmps_service,cmps_additionalservicedetail,cmps_additionalservicedetailother,cmps_wheredidyourefer,cmps_wheredidyoureferother,cmps_funder,cmps_servicenotes,_cmps_programenrollment_value,cmps_isarchived',
+      '$select': 'cmps_servicesid,cmps_recordid,cmps_createdby,cmps_dateofservice,cmps_minutes,cmps_servicecategory,cmps_service,cmps_additionalservicedetail,cmps_additionalservicedetailother,cmps_wheredidyourefer,cmps_wheredidyoureferother,cmps_meetingmode,cmps_funder,cmps_servicenotes,_cmps_programenrollment_value,cmps_isarchived',
       '$filter': excludeArchived(`(${ids.map((value) => `_cmps_programenrollment_value eq ${value}`).join(' or ')}) and cmps_dateofservice ge ${from} and cmps_dateofservice lt ${toExclusive}${staffFilter}`),
       '$orderby': 'cmps_dateofservice desc',
     }, requestSignal))
@@ -56,6 +56,7 @@ export async function loadServiceDrilldown(scope: ServiceDrilldownScope, range: 
         id: id(row.cmps_servicesid), recordId: text(row.cmps_recordid), staff: text(row.cmps_createdby), date: date(row.cmps_dateofservice),
         category: label(row, 'cmps_servicecategory', SERVICE_CATEGORY_OPTIONS) || 'Uncategorized', service: label(row, 'cmps_service', SERVICE_OPTIONS) || 'Unspecified',
         serviceDetail: detail === 'Other' ? text(row.cmps_additionalservicedetailother) || detail : detail,
+        contactMethod: label(row, 'cmps_meetingmode', MEETING_MODE_OPTIONS),
         referralDestination: label(row, 'cmps_wheredidyourefer', WHERE_DID_YOU_REFER_OPTIONS) === 'Other' ? text(row.cmps_wheredidyoureferother) || 'Other' : label(row, 'cmps_wheredidyourefer', WHERE_DID_YOU_REFER_OPTIONS),
         funder: label(row, 'cmps_funder', FUNDER_OPTIONS), notes: text(row.cmps_servicenotes), minutes: Math.max(0, Number(row.cmps_minutes) || 0),
         enrollmentId, enrollmentRecordId: text(enrollment?.cmps_recordid), clientId: id(enrollment?._cmps_clientid_value), clientRecordId: '', clientName: '', program: label(enrollment || {}, 'cmps_program', programs),

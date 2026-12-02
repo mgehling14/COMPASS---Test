@@ -4889,6 +4889,17 @@ h5 {
 .impact-service-date-filter .hint { margin: .5rem 0 0; }
 .impact-section > .impact-period-picker { justify-self: start; }
 .program-impact { grid-column: 1 / -1; }
+.division-impact { grid-column: 1 / -1; }
+.division-impact > .impact-period-picker { justify-self: start; }
+.division-impact-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.division-impact-bars { display: grid; gap: .85rem; }
+.division-impact-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .5rem; width: 100%; padding: .35rem 0; background: transparent; color: var(--text-main); font: inherit; text-align: left; border: 0; cursor: pointer; }
+.division-impact-bar:hover { text-decoration: underline; }
+.division-impact-bar:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; }
+.division-impact-bar-track { grid-column: 1 / -1; height: .7rem; border-radius: 6px; background: var(--bg-canvas); overflow: hidden; }
+.division-impact-bar-track > span { display: block; height: 100%; border-radius: inherit; }
+.impact-call-service-links { display: grid; gap: .35rem; }
+@media (max-width: 1000px) { .division-impact-charts { grid-template-columns: minmax(0, 1fr); } }
 .program-impact .impact-period-picker { justify-self: start; }
 .program-impact .impact-roster-toolbar { margin-bottom: 0; }
 .program-impact-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }

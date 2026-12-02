@@ -2,9 +2,10 @@ export type ImpactPeriod = 'week' | 'month' | 'quarter' | 'fiscal-year'
 export type ImpactServiceRecord = {
   id: string; recordId: string; date: string; category: string; service: string; minutes: number
   enrollmentId: string; clientId: string; clientRecordId: string; clientName: string; program: string
+  contactMethod?: string
 }
-export type ImpactHelplineRecord = { id: string; recordId: string; date: string; contactType: string; program: string; clientId: string }
-export type ImpactMetrics = { services: ImpactServiceRecord[]; calls: ImpactHelplineRecord[]; totalHours: number; clientsServed: number; clientCountReady: boolean }
+export type ImpactHelplineRecord = { id: string; recordId: string; date: string; contactType: string; program: string; clientId: string; source?: 'helpline' | 'reach-service'; services?: ImpactServiceRecord[]; clientRecordId?: string; clientName?: string }
+export type ImpactMetrics = { services: ImpactServiceRecord[]; calls: ImpactHelplineRecord[]; totalHours: number; clientsServed: number; clientCountReady: boolean; callCountReady?: boolean }
 
 function dateKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
 function startOfWeek(date: Date) { const result = new Date(date.getFullYear(), date.getMonth(), date.getDate()); result.setDate(result.getDate() - ((result.getDay() + 6) % 7)); return result }

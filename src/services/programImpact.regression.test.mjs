@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import * as model from './programImpactModel.ts'
 import { summarizeProgramImpact, programBedMetrics, programImpactSessions, programImpactAge } from './programImpactModel.ts'
+import * as callMath from './impactCallMath.ts'
 
 const service = (overrides = {}) => ({ id: 's1', recordId: 'SV-1', clientId: 'c1', clientRecordId: 'CP-1', clientName: 'Example', program: 'REACH Center', enrollmentId: 'e1', enrollmentRecordId: 'PE-1', date: '2026-11-30', category: 'Emotional Wellness & Healing', service: 'Support Groups', serviceDetail: 'RISE', minutes: 60, ...overrides })
 const client = (overrides = {}) => ({ id: 'c1', recordId: 'CP-1', name: 'Example', dob: '2000-01-01', races: ['White', 'Asian'], ethnicity: 'Unknown/Not Reported', gender: 'Female', classifications: ['Homeless', 'LGBTQ'], ...overrides })
@@ -93,12 +94,13 @@ function loaderHarness() {
     } },
     './impactMath': { impactPeriodRange: () => ({ from: '2026-11-01', toExclusive: '2026-12-01' }) },
     './impactLoadCache': { readSharedCachedImpact: (_cache, key, signal, load) => { cacheKeys.push(key); return load(signal) } },
-    './serviceDrilldown': { loadServiceDrilldown: async (scope, range) => { scopes.push({ scope, range }); return [service({ program: scope.programs[0] })] } },
+    './serviceDrilldown': { loadServiceDrilldown: async (scope, range) => { scopes.push({ scope, range }); return [service({ program: scope.programs[0], contactMethod: 'Phone' }), service({ id: 's2', recordId: 'SV-2', program: scope.programs[0], contactMethod: 'Phone' })] } },
     './archive': { excludeArchived: (filter) => `(${filter}) and cmps_isarchived ne 125570000` },
     './programEnrollment': { PROGRAM_ENROLLMENT_FIELDS: [{ field: 'cmps_program', options: programs }, { field: 'cmps_clientspecialclassification1', options: ['Homeless', 'LGBTQ'] }] },
     './clientProfile': { CLIENT_PROFILE_FIELDS: [{ field: 'cmps_race', options: ['White', 'Asian'] }, { field: 'cmps_gender', options: ['Female'] }, { field: 'cmps_ethnicity', options: ['Unknown/Not Reported'] }] },
     './helpline': { HELPLINE_PROGRAM_OPTIONS: [...programs.slice(0, 5), 'SV Helpline'], HELPLINE_CONTACT_TYPE_OPTIONS: ['Phone Call'] },
     './programImpactModel': model,
+    './impactCallMath': callMath,
   }
   const exports = {}, compiled = ts.transpileModule(readFileSync(new URL('./programImpact.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText
   new Function('require', 'exports', compiled)((name) => { assert.ok(mocks[name], name); return mocks[name] }, exports)
@@ -125,11 +127,16 @@ test('Program loader uses scoped service range and enrollment classifications, d
   assert.match(bedFilter, /cmps_checkoutdate eq null or cmps_checkoutdate ge 2026-11-01/)
   assert.doesNotMatch(bedFilter, /foreign/)
 })
-test('REACH and Outreach never query beds; REACH maps calls to historical SV Helpline and caches role scopes separately', async () => {
+test('REACH never queries Helpline, REACH and Outreach never query beds, and role scopes cache separately', async () => {
   const h = loaderHarness(), signal = new AbortController().signal
-  for (const program of ['REACH Center', 'DV Outreach']) await h.load({ staffName: 'Alex', canViewTeam: true, authorizedPrograms: [program] }, program, 'month', signal)
+  const reach = await h.load({ staffName: 'Alex', canViewTeam: true, authorizedPrograms: ['REACH Center'] }, 'REACH Center', 'month', signal)
+  assert.equal(reach.calls.length, 1)
+  assert.equal(reach.calls[0].source, 'reach-service')
+  assert.deepEqual(reach.calls[0].services.map((row) => row.recordId), ['SV-1', 'SV-2'])
+  assert.ok(h.reads.every((read) => read.table !== 'cmps_helplines'))
+  await h.load({ staffName: 'Alex', canViewTeam: true, authorizedPrograms: ['DV Outreach'] }, 'DV Outreach', 'month', signal)
   assert.ok(h.reads.every((read) => read.table !== 'cmps_bedenrollments'))
-  assert.match(h.reads.find((read) => read.table === 'cmps_helplines').query.$filter, /cmps_program eq 125570005/)
+  assert.match(h.reads.find((read) => read.table === 'cmps_helplines').query.$filter, /cmps_program eq 125570001/)
   await h.load({ staffName: 'Alex', canViewTeam: false, authorizedPrograms: ['DV Outreach'] }, 'DV Outreach', 'month', signal)
   assert.notEqual(h.cacheKeys[1], h.cacheKeys[2])
 })

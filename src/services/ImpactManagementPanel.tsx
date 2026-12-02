@@ -8,6 +8,9 @@ import ActiveClientRoster from './ActiveClientRosterPanel'
 import ServiceDrilldownPanel from './ServiceDrilldownPanel'
 import ProgramImpactPanel from './ProgramImpactPanel'
 import ImpactPie from './ImpactPie'
+import { combineImpactCalls } from './impactCallMath'
+import ImpactCallRecords from './ImpactCallRecords'
+import DivisionImpactPanel from './DivisionImpactPanel'
 import type { ActiveRosterRow } from './activeClientRoster'
 
 type DetailSelection = { title: string; services?: ImpactServiceRecord[]; calls?: ImpactHelplineRecord[] }
@@ -38,9 +41,10 @@ export default function ImpactManagementPanel({ staffName, canViewTeamServices, 
   const [metrics, setMetrics] = useState<ImpactMetrics | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [linkError, setLinkError] = useState('')
   const [detail, setDetail] = useState<DetailSelection | null>(null)
   useEffect(() => {
-    const controller = new AbortController(); setLoading(true); setError('')
+    const controller = new AbortController(); setLoading(true); setError(''); setLinkError('')
     void loadStaffImpact(staffName, period, controller.signal).then((result) => {
       if (controller.signal.aborted) return
       setMetrics(result)
@@ -53,7 +57,7 @@ export default function ImpactManagementPanel({ staffName, canViewTeamServices, 
           return enrollment ? { ...row, clientId: enrollment.clientId, program: enrollment.program } : row
         })
         const clientsServed = new Set(linkedServices.map((row) => row.clientId).filter(Boolean)).size
-        setMetrics((current) => current ? { ...current, services: linkedServices, clientsServed, clientCountReady: true } : current)
+        setMetrics((current) => current ? { ...current, services: linkedServices, calls: combineImpactCalls(linkedServices, result.calls), callCountReady: true, clientsServed, clientCountReady: true } : current)
         setDetail((current) => {
           if (!current?.services) return current
           const byId = new Map(linkedServices.map((row) => [row.id, row]))
@@ -66,7 +70,7 @@ export default function ImpactManagementPanel({ staffName, canViewTeamServices, 
           })
           return changed ? { ...current, services } : current
         })
-      }).catch(() => {})
+      }).catch((reason) => { if (!controller.signal.aborted) setLinkError(`Client and REACH call totals could not be completed. ${String((reason as Error)?.message || reason)}`) })
     }).catch((reason) => { if (!controller.signal.aborted) { setMetrics(null); setError(String((reason as Error)?.message || reason)); setLoading(false) } })
     return () => controller.abort()
   }, [staffName, period])
@@ -97,7 +101,10 @@ export default function ImpactManagementPanel({ staffName, canViewTeamServices, 
         }).catch(() => {})
       }
     }
-    if (detail?.calls?.length) void prefetchHelplineDetailRecords(detail.calls.slice(0, 12))
+    if (detail?.calls?.length) {
+      void prefetchHelplineDetailRecords(detail.calls.filter((row) => row.source !== 'reach-service').slice(0, 12))
+      void prefetchServicesDetailRecords(detail.calls.flatMap((row) => row.services || []).slice(0, 12))
+    }
     if (canOpenClientRecords && detail?.calls?.length) {
       const clients = [...new Set(detail.calls.map((row) => row.clientId).filter(Boolean))].map((id) => ({ id }))
       void prefetchClientProfileDetailRecords(clients)
@@ -125,21 +132,23 @@ export default function ImpactManagementPanel({ staffName, canViewTeamServices, 
       {loading ? <div className="panel"><p className="hint" role="status">Loading your impact for {PERIODS.find((item) => item.key === period)?.label.toLowerCase()}…</p></div> : error ? <div className="panel"><p className="error" role="alert">My Impact could not be loaded. {error}</p></div> : <>
         <div className="impact-kpis">
           <button type="button" className="panel impact-kpi" onClick={() => setDetail({ title: 'Services · All service hours', services: metrics?.services || [] })}><span>Total Service Hours</span><strong>{money(metrics?.totalHours || 0)}</strong><small>Click to see contributing service records</small></button>
-          <button type="button" className="panel impact-kpi" onClick={() => setDetail({ title: 'Helpline · Calls', calls: metrics?.calls || [] })}><span>Number of Calls</span><strong>{(metrics?.calls.length || 0).toLocaleString()}</strong><small>Click to see helpline records</small></button>
+          <button type="button" className="panel impact-kpi" disabled={metrics?.callCountReady === false} onClick={() => setDetail({ title: 'Calls', calls: metrics?.calls || [] })}><span>Number of Calls</span><strong>{metrics?.callCountReady === false ? 'Loading…' : (metrics?.calls.length || 0).toLocaleString()}</strong><small>{metrics?.callCountReady === false ? 'Resolving REACH phone contacts' : 'Click to see contributing call records'}</small></button>
           <button type="button" className="panel impact-kpi" disabled={!metrics?.clientCountReady} onClick={() => setDetail({ title: 'Clients Served', services: [...new Map<string, ImpactServiceRecord>((metrics?.services || []).filter((row) => row.clientId).map((row) => [row.clientId, row] as const)).values()] })}><span>Number of Clients Served</span><strong>{metrics?.clientCountReady ? (metrics.clientsServed || 0).toLocaleString() : 'Loading…'}</strong><small>{metrics?.clientCountReady ? 'Distinct clients with a service record' : 'Resolving client enrollments'}</small></button>
         </div>
         <div className="impact-charts">
           <ImpactPie title="Service Hours by Service Category" slices={categories} total={metrics?.totalHours || 0} valueLabel={(value) => `${money(value)}h`} onPick={pickCategory} />
           <ImpactPie title="Number of Services by Service" slices={services} total={totalServiceCount} valueLabel={(value) => Math.round(value).toLocaleString()} onPick={pickService} />
         </div>
-        <p className="impact-data-note">Counts use unique service and helpline record IDs. Service hours are calculated from recorded service minutes; clients served are distinct client profiles linked to your services.</p>
+        <p className="impact-data-note">Counts use unique service and helpline record IDs. REACH calls use PHONE services, counted once per client per service date. Other programs use Helpline records. Service hours use recorded minutes; clients served are distinct client profiles linked to your services.</p>
+        {linkError ? <p className="error" role="alert">{linkError}</p> : null}
       </>}
     </section>
     <ActiveClientRoster authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenRosterClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={onOpenRosterService} onOpenBedEnrollment={onOpenRosterBedEnrollment} />
     <ServiceDrilldownPanel staffName={staffName} canViewTeam={canViewTeamServices} authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={(row) => onOpenRosterService({ serviceId: row.id, serviceRecordId: row.recordId })} />
     {canViewProgramImpact ? <ProgramImpactPanel staffName={staffName} canViewTeam={canViewProgramImpact} authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={(row) => onOpenRosterService({ serviceId: row.id, serviceRecordId: row.recordId })} onOpenHelpline={onOpenHelpline} onOpenBed={(row) => onOpenRosterBedEnrollment({ bedEnrollmentId: row.id, bedEnrollmentRecordId: row.recordId })} /> : null}
+    {canViewProgramImpact ? <DivisionImpactPanel staffName={staffName} canViewTeam={canViewProgramImpact} authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={(row) => onOpenRosterService({ serviceId: row.id, serviceRecordId: row.recordId })} onOpenHelpline={onOpenHelpline} onOpenBed={(row) => onOpenRosterBedEnrollment({ bedEnrollmentId: row.id, bedEnrollmentRecordId: row.recordId })} /> : null}
     {detail ? <div className="impact-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null) }}><section className="panel impact-dialog" role="dialog" aria-modal="true" aria-labelledby="impact-dialog-title"><header className="impact-dialog-header"><div><p className="eyebrow">My Impact detail</p><h2 id="impact-dialog-title">{detail.title}</h2><p className="hint">{detail.services?.length ?? detail.calls?.length ?? 0} record(s) contribute to this selection.</p></div><button type="button" className="secondary" onClick={() => setDetail(null)}>Close</button></header>
-      <div className="impact-detail-list">{detail.services ? detail.services.length ? detail.services.map((row) => <article className="impact-detail-row" key={row.id}><div className="impact-detail-primary"><strong>{row.recordId || 'Service record'}</strong><span>{row.date || 'Date not recorded'} · {row.category} · {row.service}</span><small>{row.clientName || 'Client'}{row.clientRecordId ? ` · ${row.clientRecordId}` : ''}{row.program ? ` · ${row.program}` : ''}</small></div><span className="impact-detail-hours">{money(row.minutes / 60)}h</span><button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenService(row)) setDetail(null) }}>Open Service</button>{row.clientId ? <button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenClient(row.clientId, row.clientRecordId)) setDetail(null) }}>Open Client</button> : null}</article>) : <p className="hint">No service records in this selection.</p> : detail.calls?.length ? detail.calls.map((row) => <article className="impact-detail-row" key={row.id}><div className="impact-detail-primary"><strong>{row.recordId || 'Helpline record'}</strong><span>{row.date || 'Date not recorded'} · {row.contactType}{row.program ? ` · ${row.program}` : ''}</span></div>{row.clientId ? <button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenClient(row.clientId, '')) setDetail(null) }}>Open Client</button> : null}<button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenHelpline(row)) setDetail(null) }}>Open Helpline</button></article>) : <p className="hint">No call records in this period.</p>}</div>
+      <div className="impact-detail-list">{detail.services ? detail.services.length ? detail.services.map((row) => <article className="impact-detail-row" key={row.id}><div className="impact-detail-primary"><strong>{row.recordId || 'Service record'}</strong><span>{row.date || 'Date not recorded'} · {row.category} · {row.service}</span><small>{row.clientName || 'Client'}{row.clientRecordId ? ` · ${row.clientRecordId}` : ''}{row.program ? ` · ${row.program}` : ''}</small></div><span className="impact-detail-hours">{money(row.minutes / 60)}h</span><button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenService(row)) setDetail(null) }}>Open Service</button>{row.clientId ? <button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenClient(row.clientId, row.clientRecordId)) setDetail(null) }}>Open Client</button> : null}</article>) : <p className="hint">No service records in this selection.</p> : detail.calls?.length ? <ImpactCallRecords calls={detail.calls} onOpenClient={onOpenClient} onOpenHelpline={onOpenHelpline} onOpenService={onOpenService} onClose={() => setDetail(null)} /> : <p className="hint">No call records in this period.</p>}</div>
     </section></div> : null}
   </div>
 }
