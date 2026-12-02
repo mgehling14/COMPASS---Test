@@ -19,15 +19,16 @@ const call = { id: 'h1', recordId: 'HL-1', clientId: 'c1', date: '2026-11-30', p
 function panel(program = 'REACH Center', options = {}) {
   const key = JSON.stringify(['Alex', true, program, program, 'month'])
   const data = { program, from: '2026-11-01', toExclusive: '2026-12-01', today: '2026-12-01', clients: [client], services: [{ ...service, program }], calls: [call], beds: [bed] }
-  const states = [true, 'month', program, { key, data }, null, null], updates = []
+  const states = ['month', program, { key, data }, null, null], updates = [], effects = []
   let index = 0
   const Component = loadComponent('./ProgramImpactPanel.tsx', {
-    react: { ...React, useState: () => { const stateIndex = index++; return [states[stateIndex], (value) => updates.push({ stateIndex, value })] }, useMemo: (read) => read(), useCallback: (fn) => fn, useEffect: () => {} },
+    react: { ...React, useState: () => { const stateIndex = index++; return [states[stateIndex], (value) => updates.push({ stateIndex, value })] }, useMemo: (read) => read(), useCallback: (fn) => fn, useEffect: (effect) => effects.push(effect) },
     './programImpact': { loadProgramImpact: async () => data },
     './programImpactModel': model,
     './ProgramImpactDetail': { __esModule: true, default: () => null },
+    './ImpactPie': { __esModule: true, default: loadComponent('./ImpactPie.tsx', {}) },
   })
-  return { tree: Component({ staffName: 'Alex', canViewTeam: true, authorizedPrograms: [program], programsLoading: false, programsError: '', ...options }), updates }
+  return { tree: Component({ staffName: 'Alex', canViewTeam: true, authorizedPrograms: [program], programsLoading: false, programsError: '', ...options }), updates, effects }
 }
 function elements(node) {
   if (Array.isArray(node)) return node.flatMap(elements)
@@ -57,8 +58,39 @@ test('Aggregate and demographic clicks open their actual contributing rows; cade
   assert.deepEqual(h.updates.at(-1).value.selection.clients.map((row) => row.id), ['c1'])
   const cadence = nodes.find((node) => node.type === 'button' && node.props.children === 'This Week')
   cadence.props.onClick()
-  assert.deepEqual(h.updates.at(-1), { stateIndex: 1, value: 'week' })
+  assert.deepEqual(h.updates.at(-1), { stateIndex: 0, value: 'week' })
   assert.match(renderToStaticMarkup(h.tree), /aria-label="Program Impact reporting period"/)
+})
+
+test('Program Impact is always-visible after the roster and drilldown, and is gated to managerial roles', () => {
+  const h = panel(), html = renderToStaticMarkup(h.tree)
+  assert.equal(h.tree.type, 'section')
+  assert.equal(h.tree.props['aria-labelledby'], 'program-impact-title')
+  assert.match(html, /<h2 id="program-impact-title">Program Impact<\/h2>/)
+  assert.doesNotMatch(html, /<details|<summary/)
+  assert.match(html, /impact-pie/)
+  const staff = panel('REACH Center', { canViewTeam: false })
+  assert.equal(staff.tree, null)
+  const before = staff.updates.length
+  staff.effects[0]()
+  assert.equal(staff.updates.length, before, 'staff must not start an automatic report load')
+  const parent = readFileSync(new URL('./ImpactManagementPanel.tsx', import.meta.url), 'utf8')
+  assert.ok(parent.indexOf('<ActiveClientRoster ') < parent.indexOf('<ServiceDrilldownPanel '))
+  assert.ok(parent.indexOf('<ServiceDrilldownPanel ') < parent.indexOf('<ProgramImpactPanel '))
+  assert.match(parent, /canViewProgramImpact \? <ProgramImpactPanel/)
+  assert.match(readFileSync(new URL('../App.tsx', import.meta.url), 'utf8'), /canViewProgramImpact=\{canViewStaffApprovals \|\| canAccessRoleAdmin\}/)
+})
+
+test('Shared My Impact chart renders a full donut for one slice and dispatches click and keyboard actions', () => {
+  const Pie = loadComponent('./ImpactPie.tsx', {}), picked = []
+  const tree = Pie({ title: 'Services', slices: [{ label: 'Support Groups', value: 3, color: '#15766f', detail: '3 service hours' }], total: 3, valueLabel: String, onPick: (label) => picked.push(label) })
+  const nodes = elements(tree), arc = nodes.find((node) => node.type === 'path')
+  assert.equal((arc.props.d.match(/ A /g) || []).length, 2, 'one-slice charts need two arcs to render a full circle')
+  arc.props.onClick()
+  arc.props.onKeyDown({ key: 'Enter', preventDefault() {} })
+  nodes.find((node) => node.type === 'button').props.onClick()
+  assert.deepEqual(picked, ['Support Groups', 'Support Groups', 'Support Groups'])
+  assert.match(renderToStaticMarkup(tree), /3 service hours/)
 })
 test('Role loading/error states hide previously loaded metrics and details', () => {
   for (const options of [{ programsLoading: true }, { programsError: 'Access failed' }]) {

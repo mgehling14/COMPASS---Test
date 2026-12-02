@@ -10972,6 +10972,7 @@ useEffect(() => {
                 <ImpactManagementPanel
                   staffName={String(user.name || user.email || '').trim()}
                   canViewTeamServices={canViewAllWork || canAccessRoleAdmin}
+                  canViewProgramImpact={canViewStaffApprovals || canAccessRoleAdmin}
                   programsLoading={roleProfilesLoading}
                   programsError={roleProfilesError}
                   authorizedPrograms={impactAuthorizedPrograms}

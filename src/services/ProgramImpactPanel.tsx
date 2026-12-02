@@ -3,17 +3,16 @@ import type { ImpactPeriod } from './impactMath'
 import { loadProgramImpact } from './programImpact'
 import { programHasBeds, programHasGroups, summarizeProgramImpact, type ProgramImpactData } from './programImpactModel'
 import ProgramImpactDetail, { type ProgramImpactActions, type ProgramImpactSelection } from './ProgramImpactDetail'
+import ImpactPie from './ImpactPie'
 
 type Props = ProgramImpactActions & { staffName: string; canViewTeam: boolean; authorizedPrograms: string[]; programsLoading: boolean; programsError: string }
 const PERIODS: Array<{ key: ImpactPeriod; label: string }> = [{ key: 'week', label: 'This Week' }, { key: 'month', label: 'This Month' }, { key: 'quarter', label: 'This Quarter' }, { key: 'fiscal-year', label: 'This Fiscal Year' }]
 const number = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 2 })
 const COLORS = ['#15766f', '#76a84a', '#d1843d', '#4f7894', '#a46783']
 function Breakdown({ title, items, onPick }: { title: string; items: Array<{ label: string; value: number; hours?: number }>; onPick: (label: string) => void }) {
-  const max = Math.max(1, ...items.map((item) => item.value))
-  return <section className="impact-chart-card program-impact-breakdown"><header><p className="eyebrow">Breakdown</p><h3>{title}</h3></header>{items.length ? <div className="program-impact-bars">{items.map((item, index) => <button key={item.label} type="button" className="program-impact-bar" onClick={() => onPick(item.label)} aria-label={`${item.label}: ${number(item.value)}${item.hours === undefined ? ' clients' : ` services, ${number(item.hours)} hours`}. View records`}><span className="program-impact-bar-label">{item.label}</span><strong>{number(item.value)}{item.hours === undefined ? '' : ` services · ${number(item.hours)}h`}</strong><span className="program-impact-bar-track" aria-hidden="true"><span style={{ width: `${item.value / max * 100}%`, background: COLORS[index % COLORS.length] }} /></span></button>)}</div> : <p className="hint">No records in this period.</p>}</section>
+  return <ImpactPie title={title} slices={items.map((item, index) => ({ ...item, color: COLORS[index % COLORS.length], detail: item.hours === undefined ? undefined : `${number(item.hours)} service hours` }))} total={items.reduce((sum, item) => sum + item.value, 0)} valueLabel={number} totalLabel={items.some((item) => item.hours !== undefined) ? 'services' : /Race|Classification/.test(title) ? 'selections' : 'clients'} onPick={onPick} />
 }
 export default function ProgramImpactPanel({ staffName, canViewTeam, authorizedPrograms, programsLoading, programsError, ...actions }: Props) {
-  const [expanded, setExpanded] = useState(false)
   const [period, setPeriod] = useState<ImpactPeriod>('month')
   const [selection, setSelection] = useState('')
   const programsKey = [...new Set(authorizedPrograms)].sort().join('|')
@@ -23,28 +22,28 @@ export default function ProgramImpactPanel({ staffName, canViewTeam, authorizedP
   const [result, setResult] = useState<{ key: string; data: ProgramImpactData } | null>(null)
   const [error, setError] = useState<{ key: string; message: string } | null>(null)
   const [detail, setDetail] = useState<{ key: string; selection: ProgramImpactSelection } | null>(null)
-  const ready = !!program && !programsLoading && !programsError
+  const ready = canViewTeam && !!program && !programsLoading && !programsError
   useEffect(() => {
-    if (!expanded || !ready) return
+    if (!ready) return
     const controller = new AbortController()
     setResult(null); setError(null); setDetail(null)
     void loadProgramImpact({ staffName, canViewTeam, authorizedPrograms: programsKey.split('|') }, program, period, controller.signal).then((data) => {
       if (!controller.signal.aborted) setResult({ key, data })
     }).catch((reason) => { if (!controller.signal.aborted) setError({ key, message: String((reason as Error)?.message || reason) }) })
     return () => controller.abort()
-  }, [expanded, ready, staffName, canViewTeam, programsKey, program, period, key])
+  }, [ready, staffName, canViewTeam, programsKey, program, period, key])
   const data = ready && result?.key === key ? result.data : null
   const metrics = useMemo(() => data ? summarizeProgramImpact(data) : null, [data])
   const pick = (selection: ProgramImpactSelection) => setDetail({ key, selection })
   const closeDetail = useCallback(() => setDetail(null), [])
   const failure = ready && error?.key === key ? error.message : ''
-  return <details className="impact-roster panel program-impact" onToggle={(event) => { if (event.target === event.currentTarget) setExpanded(event.currentTarget.open) }}>
-    <summary>Program Impact</summary>
-    <div className="impact-roster-content">
-      <div className="impact-roster-toolbar"><p className="hint">{canViewTeam ? 'Program activity across staff in your authorized programs.' : 'Your related activity within your authorized programs.'} Click any total or breakdown to see contributing records.</p><label className="impact-roster-program-filter"><span>Program</span><select value={program} disabled={!programs.length || programsLoading || !!programsError} onChange={(event) => setSelection(event.target.value)}>{programs.map((entry) => <option key={entry} value={entry}>{entry}</option>)}</select></label></div>
+  if (!canViewTeam) return null
+  return <section className="impact-section program-impact" aria-labelledby="program-impact-title">
+      <div className="impact-section-heading"><div><p className="eyebrow">Program activity</p><h2 id="program-impact-title">Program Impact</h2></div><span className="impact-staff-label">{program}</span></div>
+      <div className="impact-roster-toolbar"><p className="hint">Program activity across staff in your authorized programs. Click any total or breakdown to see contributing records.</p><label className="impact-roster-program-filter"><span>Program</span><select value={program} disabled={!programs.length || programsLoading || !!programsError} onChange={(event) => setSelection(event.target.value)}>{programs.map((entry) => <option key={entry} value={entry}>{entry}</option>)}</select></label></div>
       <div className="impact-period-picker" role="group" aria-label="Program Impact reporting period">{PERIODS.map((entry) => <button type="button" key={entry.key} className={period === entry.key ? 'active' : ''} aria-pressed={period === entry.key} onClick={() => setPeriod(entry.key)}>{entry.label}</button>)}</div>
       {programsLoading ? <p className="hint" role="status">Loading your program access…</p> : programsError ? <p className="error" role="alert">Program access could not be loaded. {programsError}</p> : !program ? <p className="hint">No program access is assigned to your current role.</p> : null}
-      {ready && expanded && !data && !failure ? <p className="hint" role="status">Loading Program Impact…</p> : null}
+      {ready && !data && !failure ? <p className="hint" role="status">Loading Program Impact…</p> : null}
       {failure ? <p className="error" role="alert">Program Impact could not be loaded. {failure}</p> : null}
       {data && metrics ? <>
         <div className="impact-kpis program-impact-kpis">
@@ -67,7 +66,6 @@ export default function ProgramImpactPanel({ staffName, canViewTeam, authorizedP
         {!programHasBeds(program) ? <Breakdown title="Referral Destinations" items={metrics.referrals} onPick={(label) => pick({ title: `Referrals · ${label}`, services: metrics.referrals.find((item) => item.label === label)!.rows })} /> : <p className="impact-data-note">Bed nights exclude checkout day and future nights. Overlapping stays for the same client are counted once per night. Average stay uses full check-in-to-checkout durations for completed stays checked out in this period. {metrics.bed.invalid.length ? `${metrics.bed.invalid.length} bed records have invalid or missing stay dates and were excluded.` : ''}</p>}
         {programHasGroups(program) ? <p className="impact-data-note">Groups use Support Groups service records, distinct by program, service date, category, service, and additional service detail (for example RISE). Each session uses the longest recorded attendance duration once; {metrics.sessions.filter((session) => session.durationVaries).length} sessions have differing durations for review. Separate sessions with the same fields on the same date count as one. REACH calls use historical SV Helpline records.</p> : null}
       </> : null}
-    </div>
-    {expanded && ready && detail?.key === key ? <ProgramImpactDetail selection={detail.selection} onClose={closeDetail} {...actions} /> : null}
-  </details>
+    {ready && detail?.key === key ? <ProgramImpactDetail selection={detail.selection} onClose={closeDetail} {...actions} /> : null}
+  </section>
 }

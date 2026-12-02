@@ -1,6 +1,13 @@
 COMPASS collaboration policy — continuous-sync revision
 November 20, 2026
 
+Program Impact manager dashboard layout — December 1, 2026 (America/Phoenix)
+- User clarified that Program Impact is a manager dashboard: it now appears as an always-visible section after Active Client Roster and Service Drilldown, with My Impact's section heading, KPI cards and shared clickable donut charts. It loads automatically when program access is available; no accordion expansion is needed. Its independent cadence/program controls and all existing calculations/drilldowns remain.
+- Visibility uses the existing manager/director approval-role check or role-administration access. Staff-only and supervisor-only roles do not render or start Program Impact loads. Existing authorized-program filtering and record viewer permission checks remain in place.
+- Extracted My Impact's donut chart into a shared component, retaining its mouse/keyboard drilldowns. Program service/referral legends include service hours. Multi-select race and classification chart centers explicitly label selections rather than implying mutually exclusive client counts. Full-circle single-slice charts render with two arcs.
+- Validation: production build and lint passed; 46 focused Impact/Program/Drilldown/chart tests passed, including placement after the roster/drilldown, manager gating, eager loading without expansion, shared donut rendering and retained drilldown handlers. The local browser preview was unavailable because Chrome windows remained minimized; no visual browser verification is claimed for this revision. Temporary preview files/server were removed/stopped.
+- The user explicitly authorized finishing these changes and pushing them to CMS Sandbox without another approval step, retaining the previously authorized direct-PAC publishing approach with no shared queue. Source/deployment SHA and result are recorded by the deployment task after publication.
+
 Program Impact first pass — December 1, 2026 (America/Phoenix)
 - Added a collapsible Program Impact section after My Impact, with its own program selector and week/month/quarter/October fiscal-year buttons. It retains existing role/program visibility: team-authorized users see their program activity, and staff remain scoped to their created service/call/bed activity. No permissions, backend schema or data were changed.
 - Confirmed definitions with Michaela: Clients Served means distinct clients with a service in the period; group duration counts once per session; average stay uses completed bed enrollments checked out in the period; referral destinations use Where Did You Refer, not Additional Service Detail.

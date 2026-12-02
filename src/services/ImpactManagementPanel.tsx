@@ -7,12 +7,14 @@ import type { ImpactHelplineRecord, ImpactMetrics, ImpactPeriod, ImpactServiceRe
 import ActiveClientRoster from './ActiveClientRosterPanel'
 import ServiceDrilldownPanel from './ServiceDrilldownPanel'
 import ProgramImpactPanel from './ProgramImpactPanel'
+import ImpactPie from './ImpactPie'
 import type { ActiveRosterRow } from './activeClientRoster'
 
 type DetailSelection = { title: string; services?: ImpactServiceRecord[]; calls?: ImpactHelplineRecord[] }
 type Props = {
   staffName: string
   canViewTeamServices: boolean
+  canViewProgramImpact: boolean
   programsLoading: boolean
   programsError: string
   onOpenService: (record: ImpactServiceRecord) => boolean
@@ -25,40 +27,13 @@ type Props = {
   onOpenRosterService: (row: Pick<ActiveRosterRow, 'serviceId' | 'serviceRecordId'>) => boolean
   onOpenRosterBedEnrollment: (row: Pick<ActiveRosterRow, 'bedEnrollmentId' | 'bedEnrollmentRecordId'>) => boolean
 }
-type Slice = { label: string; value: number; color: string }
 const COLORS = ['#15766f', '#76a84a', '#d1843d', '#4f7894', '#a46783', '#8d8153', '#687c53', '#697bb3', '#9b6848', '#6c9a90']
 const PERIODS: Array<{ key: ImpactPeriod; label: string }> = [
   { key: 'week', label: 'This Week' }, { key: 'month', label: 'This Month' }, { key: 'quarter', label: 'This Quarter' }, { key: 'fiscal-year', label: 'This Fiscal Year' },
 ]
 const money = (value: number) => value.toLocaleString(undefined, { minimumFractionDigits: value % 1 ? 1 : 0, maximumFractionDigits: 1 })
 
-function describeArc(cx: number, cy: number, radius: number, start: number, end: number) {
-  const point = (angle: number) => { const radians = (angle - 90) * Math.PI / 180; return [cx + radius * Math.cos(radians), cy + radius * Math.sin(radians)] }
-  const [x1, y1] = point(start), [x2, y2] = point(end)
-  const large = end - start > 180 ? 1 : 0
-  return `M ${cx} ${cy} L ${x1} ${y1} A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2} Z`
-}
-
-function ImpactPie({ title, slices, total, valueLabel, onPick }: { title: string; slices: Slice[]; total: number; valueLabel: (value: number) => string; onPick: (label: string) => void }) {
-  const visible = slices.filter((slice) => slice.value > 0)
-  let angle = 0
-  return <section className="impact-chart-card">
-    <header><p className="eyebrow">Breakdown</p><h3>{title}</h3></header>
-    {visible.length ? <div className="impact-chart-layout">
-      <svg className="impact-pie" viewBox="0 0 200 200" role="img" aria-label={`${title} pie chart`}>
-        {visible.map((slice) => {
-          const start = angle, end = angle + slice.value / total * 360; angle = end
-          return <path key={slice.label} d={describeArc(100, 100, 94, start, end)} fill={slice.color} role="button" tabIndex={0} aria-label={`${slice.label}: ${valueLabel(slice.value)}. View records`} onClick={() => onPick(slice.label)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onPick(slice.label) } }}><title>{slice.label}: {valueLabel(slice.value)}</title></path>
-        })}
-        <circle cx="100" cy="100" r="49" className="impact-pie-hole" />
-        <text x="100" y="96" className="impact-pie-total">{valueLabel(total)}</text><text x="100" y="116" className="impact-pie-caption">total</text>
-      </svg>
-      <div className="impact-chart-legend">{visible.map((slice) => <button key={slice.label} type="button" className="impact-legend-item" onClick={() => onPick(slice.label)}><span style={{ backgroundColor: slice.color }} /> <span>{slice.label}</span><strong>{valueLabel(slice.value)}</strong></button>)}</div>
-    </div> : <p className="hint">No records in this period.</p>}
-  </section>
-}
-
-export default function ImpactManagementPanel({ staffName, canViewTeamServices, programsLoading, programsError, onOpenService, onOpenHelpline, onOpenClient, canOpenClientRecords, authorizedPrograms, onOpenRosterClient, onOpenRosterProgramEnrollment, onOpenRosterService, onOpenRosterBedEnrollment }: Props) {
+export default function ImpactManagementPanel({ staffName, canViewTeamServices, canViewProgramImpact, programsLoading, programsError, onOpenService, onOpenHelpline, onOpenClient, canOpenClientRecords, authorizedPrograms, onOpenRosterClient, onOpenRosterProgramEnrollment, onOpenRosterService, onOpenRosterBedEnrollment }: Props) {
   const [period, setPeriod] = useState<ImpactPeriod>('month')
   const [metrics, setMetrics] = useState<ImpactMetrics | null>(null)
   const [loading, setLoading] = useState(true)
@@ -160,9 +135,9 @@ export default function ImpactManagementPanel({ staffName, canViewTeamServices, 
         <p className="impact-data-note">Counts use unique service and helpline record IDs. Service hours are calculated from recorded service minutes; clients served are distinct client profiles linked to your services.</p>
       </>}
     </section>
-    <ProgramImpactPanel staffName={staffName} canViewTeam={canViewTeamServices} authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={(row) => onOpenRosterService({ serviceId: row.id, serviceRecordId: row.recordId })} onOpenHelpline={onOpenHelpline} onOpenBed={(row) => onOpenRosterBedEnrollment({ bedEnrollmentId: row.id, bedEnrollmentRecordId: row.recordId })} />
     <ActiveClientRoster authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenRosterClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={onOpenRosterService} onOpenBedEnrollment={onOpenRosterBedEnrollment} />
     <ServiceDrilldownPanel staffName={staffName} canViewTeam={canViewTeamServices} authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={(row) => onOpenRosterService({ serviceId: row.id, serviceRecordId: row.recordId })} />
+    {canViewProgramImpact ? <ProgramImpactPanel staffName={staffName} canViewTeam={canViewProgramImpact} authorizedPrograms={authorizedPrograms} programsLoading={programsLoading} programsError={programsError} onOpenClient={onOpenClient} onOpenProgramEnrollment={onOpenRosterProgramEnrollment} onOpenService={(row) => onOpenRosterService({ serviceId: row.id, serviceRecordId: row.recordId })} onOpenHelpline={onOpenHelpline} onOpenBed={(row) => onOpenRosterBedEnrollment({ bedEnrollmentId: row.id, bedEnrollmentRecordId: row.recordId })} /> : null}
     {detail ? <div className="impact-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null) }}><section className="panel impact-dialog" role="dialog" aria-modal="true" aria-labelledby="impact-dialog-title"><header className="impact-dialog-header"><div><p className="eyebrow">My Impact detail</p><h2 id="impact-dialog-title">{detail.title}</h2><p className="hint">{detail.services?.length ?? detail.calls?.length ?? 0} record(s) contribute to this selection.</p></div><button type="button" className="secondary" onClick={() => setDetail(null)}>Close</button></header>
       <div className="impact-detail-list">{detail.services ? detail.services.length ? detail.services.map((row) => <article className="impact-detail-row" key={row.id}><div className="impact-detail-primary"><strong>{row.recordId || 'Service record'}</strong><span>{row.date || 'Date not recorded'} · {row.category} · {row.service}</span><small>{row.clientName || 'Client'}{row.clientRecordId ? ` · ${row.clientRecordId}` : ''}{row.program ? ` · ${row.program}` : ''}</small></div><span className="impact-detail-hours">{money(row.minutes / 60)}h</span><button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenService(row)) setDetail(null) }}>Open Service</button>{row.clientId ? <button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenClient(row.clientId, row.clientRecordId)) setDetail(null) }}>Open Client</button> : null}</article>) : <p className="hint">No service records in this selection.</p> : detail.calls?.length ? detail.calls.map((row) => <article className="impact-detail-row" key={row.id}><div className="impact-detail-primary"><strong>{row.recordId || 'Helpline record'}</strong><span>{row.date || 'Date not recorded'} · {row.contactType}{row.program ? ` · ${row.program}` : ''}</span></div>{row.clientId ? <button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenClient(row.clientId, '')) setDetail(null) }}>Open Client</button> : null}<button type="button" className="secondary impact-open-link" onClick={() => { if (onOpenHelpline(row)) setDetail(null) }}>Open Helpline</button></article>) : <p className="hint">No call records in this period.</p>}</div>
     </section></div> : null}

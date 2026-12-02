@@ -4888,25 +4888,18 @@ h5 {
 .impact-service-date-inputs input { max-width: 100%; box-sizing: border-box; }
 .impact-service-date-filter .hint { margin: .5rem 0 0; }
 .impact-section > .impact-period-picker { justify-self: start; }
-.program-impact > .impact-roster-content { display: grid; gap: 1rem; }
+.program-impact { grid-column: 1 / -1; }
 .program-impact .impact-period-picker { justify-self: start; }
 .program-impact .impact-roster-toolbar { margin-bottom: 0; }
-.program-impact-kpis { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.program-impact-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .program-impact-kpis > .impact-kpi { grid-column: auto; }
-.program-impact-bars { display: grid; gap: .75rem; margin-top: .75rem; }
-.program-impact-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .75rem; padding: .35rem 0; border: 0; background: transparent; font: inherit; color: var(--text-main); text-align: left; cursor: pointer; }
-.program-impact-bar:hover .program-impact-bar-label { text-decoration: underline; }
-.program-impact-bar:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; }
-.program-impact-bar-label { overflow-wrap: anywhere; }
-.program-impact-bar strong { font-size: .85rem; }
-.program-impact-bar-track { grid-column: 1 / -1; height: .65rem; border-radius: 6px; background: var(--bg-canvas); overflow: hidden; }
-.program-impact-bar-track > span { display: block; height: 100%; border-radius: inherit; }
+.impact-legend-detail { display: block; margin-top: .15rem; color: var(--text-subtle); font-size: .75rem; }
 .program-impact-dialog { width: min(96vw, 1250px); }
 .program-impact-detail-content { overflow: auto; min-width: 0; }
 .program-impact-session { padding: .75rem 0; border-bottom: 1px solid var(--line); }
 .program-impact-session > summary { padding: .5rem 0; cursor: pointer; }
 .program-impact-enrollment-link { display: block; margin: .25rem 0; }
-@media (max-width: 480px) { .program-impact-bar { grid-template-columns: minmax(0, 1fr); } .program-impact-kpis { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .program-impact-kpis { grid-template-columns: minmax(0, 1fr); } }
 .impact-service-totals { font-weight: 650; }
 .impact-roster-record-link:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; border-radius: 2px; }
 @media (max-width: 680px) { .impact-roster-toolbar { align-items: stretch; flex-direction: column; } .impact-roster-program-filter { min-width: 0; } }
