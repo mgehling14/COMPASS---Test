@@ -81,6 +81,8 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
   const ovwCalendar = usesOvwFiscalCalendar(report)
   const search = find.trim().toLowerCase()
   const choices = otherReports.filter(entry => entry.title.toLowerCase().includes(search))
+  const currentFiscalYear = new Date().getFullYear() + 1
+  const fiscalYears = Array.from(new Set([Number(parameters.Fiscal_Year), ...Array.from({ length: 13 }, (_, index) => currentFiscalYear + 1 - index)])).filter(Number.isInteger).sort((a, b) => b - a)
   const selectionDisabled = busy || schemaBusy
   useEffect(() => () => { request.current?.abort(); schemaRequest.current?.abort() }, [])
   useEffect(() => { if (!canView) { request.current?.abort(); schemaRequest.current?.abort(); setResult(null) } }, [canView])
@@ -122,8 +124,8 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
   const family = quarterly ? familyDisplay[quarterly] : null
   return (
     <article className="reporting-workspace">
-      <nav className="reporting-sidebar" aria-label="Quarterly report families">
-        <h3 className="reporting-sidebar-heading">Quarterly reports</h3>
+      <nav className="reporting-navigation" aria-label="Quarterly report families">
+        <h3 className="reporting-navigation-heading">Reports</h3>
         <div className="reporting-families">
           {quarterlyReports.map(entry => {
             const display = familyDisplay[quarterlyFamily(entry)!]
@@ -132,12 +134,12 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
                 key={entry.id}
                 type="button"
                 className="reporting-family"
+                title={display.caption}
                 disabled={selectionDisabled}
                 aria-pressed={selected === entry.id}
                 onClick={() => chooseReport(entry.id)}
               >
                 <span>{display.label}</span>
-                <span className="reporting-family-caption">{display.caption}</span>
               </button>
             )
           })}
@@ -173,7 +175,11 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
             {report.parameters.map(field => (
               <label key={field.name}>
                 {field.prompt || field.name}
-                {field.values.length ? (
+                {field.name === 'Fiscal_Year' ? (
+                  <select value={String(parameters[field.name] ?? '')} onChange={event => { setParameters(current => ({ ...current, [field.name]: Number(event.target.value) })); clear() }}>
+                    {fiscalYears.map(year => <option key={year} value={year}>FY{year}</option>)}
+                  </select>
+                ) : field.values.length ? (
                   <select
                     value={String(parameters[field.name] ?? '')}
                     onChange={event => { setParameters(current => ({ ...current, [field.name]: event.target.value })); clear() }}

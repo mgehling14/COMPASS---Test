@@ -310,3 +310,22 @@ test('printing from Services retains summary measures and suppresses duplicate c
   assert.match(css, /@media print[^]*?\.quarterly-summary\s*\{\s*display:block !important/)
   assert.match(css, /\.quarterly-summary-grid > div:first-child\s*\{\s*display:none/)
 })
+
+test('fiscal year is a dropdown and changing it updates the quarterly period', () => {
+  const hooks = hookHarness()
+  const Panel = moduleLoader({ react: hooks.react, DateClass: fixedDate('2026-12-02T19:00:00Z') })('LegacyReportsPanel').default
+  const props = { canView: true, canManage: false }
+  function yearSelect(tree) {
+    if (!React.isValidElement(tree)) return undefined
+    if (tree.type === 'select' && String(tree.props.value) === '2027') return tree
+    return React.Children.toArray(tree.props.children).map(yearSelect).find(Boolean)
+  }
+  const select = yearSelect(hooks.render(Panel, props))
+  assert.ok(select, 'the selected fiscal year is a native select')
+  select.props.onChange({ target: { value: '2026' } })
+  const html = renderToStaticMarkup(hooks.render(Panel, props))
+  assert.match(html, /value="2026" selected="">FY2026/)
+  assert.match(html, /Oct 1, 2025/)
+  assert.match(html, /Dec 31, 2025/)
+  assert.doesNotMatch(html, /reporting-sidebar|type="number"/)
+})
