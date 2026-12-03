@@ -30,8 +30,22 @@ export async function runLegacyReport(report: LegacyReport, catalog: ReportCatal
   // Both OVW service views require an enrollment label beginning with DVSTOP.
   // Keep all service dates so the fiscal calendar can establish first-service history.
   const defaultEnrollmentLabel = Object.entries(mappings.Services?.fields || {}).some(([name, value]) => name.toLowerCase() === 'programenrollment' && value === '$enrollmentLabel')
-  const serviceProgram = usesOvwFiscalCalendar(report) && defaultEnrollmentLabel ? (label: string) => /^DVSTOP/i.test(label) : undefined
-  const snapshot = await loadReportSnapshot(plan.required, mappings, signal, progress, dateScopes, {}, serviceProgram)
+  const ovw = usesOvwFiscalCalendar(report)
+  const acjc = report.id === 'acjc-caafa-shelter-annual-report-v25-0'
+  const programPrefix = ovw ? /^DVSTOP/i : acjc ? /^CAAFA Shelter/i : undefined
+  const serviceProgram = defaultEnrollmentLabel && programPrefix ? (label: string) => programPrefix.test(label) : undefined
+  if (usesOvwFiscalCalendar(report)) {
+    const start = reportDay(String(parameters.ReportPeriodStart)), end = reportDay(String(parameters.ReportPeriodEnd))
+    if (start !== null && end !== null) {
+      const range = { from: reportDate(start), toExclusive: reportDate(end + 1) }
+      dateScopes.BedEnrollment = { startField: 'CheckInDate', endField: 'CheckOutDate', ...range }
+      dateScopes.Helpline = { startField: 'DateOfContact', ...range }
+    }
+  }
+  const snapshot = await loadReportSnapshot(plan.required, mappings, signal, progress, dateScopes, {}, serviceProgram, {
+    restrictEnrollments: ovw || acjc,
+    acceptsFunder: ovw ? label => label.toLowerCase() === 'ovw-late life' : undefined,
+  })
   if (usesOvwFiscalCalendar(report)) {
     snapshot.tables.Ref_Dates = buildOvwFiscalCalendar(parameters, snapshot.tables.Services || [])
     delete snapshot.unavailable.Ref_Dates
@@ -64,6 +78,19 @@ export async function runLegacyReport(report: LegacyReport, catalog: ReportCatal
       for (const row of rows) for (const field of dataset.fields.filter((field) => field.expression)) row[field.name] = evaluateRdl(field.expression, { ...contexts, row, rows })
       output.datasets[dataset.name] = { rows: applyReportFilters(rows, dataset.filters, { ...contexts, rows }), columns }
     } catch (error) { signal.throwIfAborted(); output.datasets[dataset.name] = { unavailable: `${dataset.name}: ${String((error as Error)?.message || error)}` } }
+  }
+  if (report.id === 'acjc-caafa-shelter-annual-report-v25-0') {
+    // AgeAtTimeOfService groups the same in-period services by client and DOB.
+    // Preserve every tie at the actual MAX date without changing either dataset.
+    const ageRows = output.datasets.AgeAtTimeOfService?.rows, services = output.datasets.DVSV_Services?.rows
+    if (ageRows && services) {
+      const ages = new Set(ageRows)
+      output.expandCalculationRows = selected => {
+        const keys = new Set(selected.filter(row => ages.has(row)).map(row => JSON.stringify([row.Client_ProfileID, row.DOB, row.MaxDateOfService])))
+        if (!keys.size) return selected
+        return [...new Set([...selected.filter(row => !ages.has(row)), ...services.filter(row => keys.has(JSON.stringify([row.Client_ProfileID, row.DOB, row.DateOfService])))])]
+      }
+    }
   }
   signal.throwIfAborted()
   return output

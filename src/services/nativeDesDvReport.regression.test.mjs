@@ -327,6 +327,10 @@ test('MCBA hours always include every category, including blank and unknown valu
   assert.equal(data.find((row) => row.svcs_RecordID === 'new-category').NativeMCBAHours, 1)
   for (const key of ['invalid', 'missing-minutes', 'invalid-minutes']) assert.equal(data.find((row) => row.svcs_RecordID === key).NativeMCBAHours, null)
   assert.equal(rows(result, 'DES_DV_monthly_02_MCBAHours')[0].MCBA_Hours_Served, 4.5)
+  const evidence = result.expandCalculationRows(rows(result, 'DES_DV_monthly_02_MCBAHours'), '=Sum(Fields!MCBA_Hours_Served.Value)')
+  assert.equal(evidence.reduce((sum, row) => sum + row.NativeMCBAHours, 0), 4.5)
+  assert.ok(evidence.some(row => row.svcs_RecordID === 'zero'))
+  assert.ok(evidence.every(row => row.NativeMCBAHours != null))
   const table = report.items.find((item) => item.name === 'Tablix2'), context = { rows: data, scopes: { DVSV_Services_CO: data }, parameters: { ReportPeriodStart: '2026-09-01', ReportPeriodEnd: '2026-09-30' } }
   const axes = layout.reportTableAxes(table, data, context), lastRow = axes.rows.at(-1), lastColumn = axes.columns.at(-1)
   const renderedHours = table.rows[lastRow.index][lastColumn.index].items[0].paragraphs[0][0].value

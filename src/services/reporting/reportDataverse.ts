@@ -139,7 +139,7 @@ function mappedValue(row: ReportRow, field: string, schema: ReportSchema, labels
   if (attribute.AttributeType === 'DateTime') { const value = String(raw).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0001')) throw new Error(`Invalid source date in ${field}.`); return preserveTime ? String(raw) : value }
   return typeof raw === 'string' ? legacyLabel(raw) : raw
 }
-export async function loadReportSnapshot(required: Record<string, string[]>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string, percent?: number) => void, dateScopes: Record<string, ReportDateScope> = {}, optionalFields: Record<string, string[]> = {}, acceptsServiceProgram?: (program: string) => boolean): Promise<ReportSnapshot> {
+export async function loadReportSnapshot(required: Record<string, string[]>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string, percent?: number) => void, dateScopes: Record<string, ReportDateScope> = {}, optionalFields: Record<string, string[]> = {}, acceptsServiceProgram?: (program: string) => boolean, scopeFilters?: { restrictEnrollments?: boolean; acceptsFunder?: (label: string) => boolean }): Promise<ReportSnapshot> {
   const result: ReportSnapshot = { tables: {}, unavailable: {}, displayIds: {}, warnings: [] }, rawTables: Record<string, { rows: ReportRow[]; schema: ReportSchema; clientLookup?: string }> = {}
   // These are relationship adapters, not actual legacy Dataverse tables.
   const names = Object.keys(required).filter((name) => !['documents', 'Links', 'HouseholdLinks', 'Ref_Dates', 'Ref_ShelterCapacity'].includes(name))
@@ -256,6 +256,15 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
         for (const value of [scope.toExclusive, ...(scope.from ? [scope.from] : [])]) if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Invalid native report date scope.')
         filters.push(`(${start} eq null or ${start} lt ${scope.toExclusive}T00:00:00Z)`)
         if (scope.from) filters.push(end ? `(${end} eq null or ${end} ge ${scope.from}T00:00:00Z)` : `(${start} eq null or ${start} ge ${scope.from}T00:00:00Z)`)
+      }
+      // Narrow only verified, decoded picklists used by the source calculation.
+      const accepts = name === 'Services' ? scopeFilters?.acceptsFunder : name === 'ProgramEnrollment' && scopeFilters?.restrictEnrollments ? acceptsServiceProgram : undefined
+      if (accepts) {
+        const field = mappingField(mapping, name === 'Services' ? 'Funder' : 'Program')
+        if (schema.Attributes.find(attribute => attribute.LogicalName === field)?.AttributeType === 'Picklist') {
+          const codes = Object.entries(labels[field] || {}).filter(([, label]) => accepts(legacyLabel(label))).map(([code]) => code)
+          if (codes.length && codes.every(code => /^-?\d+$/.test(code))) filters.push(`(${codes.map(code => `${field} eq ${code}`).join(' or ')})`)
+        }
       }
       if (name === 'Services' && mapping.enrollmentLookup && acceptsServiceProgram) {
         const parent = mappings.ProgramEnrollment

@@ -25,7 +25,7 @@ function loader(dependencies = {}) {
       require(key) {
         if (key === 'react') return React
         if (key === 'react/jsx-runtime') return JSX
-        if (key === '../desDvReport') return { currentReportDate: () => '2026-10-20' }
+        if (key === '../desDvReport') return { ...load('../desDvReport'), currentReportDate: () => '2026-10-20' }
         if (key === './nativeDesDvReport') return { runNativeDesDvReport() { throw Error('Not a DES report') } }
         if (key.startsWith('./')) return load(key.slice(2))
         throw Error('Unexpected dependency ' + key)
@@ -147,4 +147,23 @@ test('only the retired top prototype is removed; the report library and its DES 
   assert.ok(catalog.reports.some((report) => report.id === 'des-dv-monthly-report-exhibit-e-v26-0'))
   const panel = readFileSync(new URL('./reporting/LegacyReportsPanel.tsx', import.meta.url), 'utf8')
   assert.match(panel, /ovwCalendar \? \(\s*<p/)
+})
+
+test('ACJC age evidence identifies both services tied at the latest date', async () => {
+  const snapshot = fixture()
+  for (const row of snapshot.tables.ProgramEnrollment) row.Program = 'CAAFA Shelter'
+  for (const row of snapshot.tables.Services) row.ProgramEnrollment = row.ProgramEnrollment.replace('DVSTOP', 'CAAFA Shelter')
+  const original = snapshot.tables.Services.find(row => row.RecordID === 'sv-new-september-0')
+  for (const [id, date] of [['tie', '2026-09-10'], ['earlier', '2026-09-01']]) {
+    snapshot.tables.Services.push({ ...original, RecordID: id, DateofService: date })
+    snapshot.tables.Links.push({ LinkFromId: id, LinkToId: 'pe-new-september' })
+  }
+  const runtime = loader({ reportDataverse: { loadReportSnapshot: async () => snapshot } })
+  const acjc = catalog.reports.find(entry => entry.id.startsWith('acjc-'))
+  const result = await runtime('runLegacyReport').runLegacyReport(acjc, catalog, params, {}, new AbortController().signal, () => {})
+  const age = result.datasets.AgeAtTimeOfService.rows.find(row => row.Client_ProfileID === 'new-september')
+  assert.ok(age)
+  const contributing = result.expandCalculationRows([age], 'Fields!MaxDateOfService.Value')
+  assert.equal(contributing.length, 2)
+  assert.ok(contributing.every(row => row.DateOfService === age.MaxDateOfService))
 })

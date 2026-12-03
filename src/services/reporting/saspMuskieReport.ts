@@ -221,7 +221,7 @@ export async function calculateSaspMuskieReport(snapshot: ReportSnapshot, start:
 export async function runSaspMuskieReport(parameters: Record<string, unknown>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string) => void): Promise<LegacyReportResult> {
   const start = text(parameters.ReportPeriodStart), end = text(parameters.ReportPeriodEnd)
   validateReportPeriod(start, end); signal.throwIfAborted()
-  const snapshot = await loadReportSnapshot(SASP_MUSKIE_REQUIREMENTS, mappings, signal, progress, { Services: { startField: 'DateofService', from: reportDate(reportDay(start)!), toExclusive: reportDate(reportDay(end)! + 1) } }, SASP_MUSKIE_OPTIONAL_FIELDS)
+  const snapshot = await loadReportSnapshot(SASP_MUSKIE_REQUIREMENTS, mappings, signal, progress, { Services: { startField: 'DateofService', from: reportDate(reportDay(start)!), toExclusive: reportDate(reportDay(end)! + 1) } }, SASP_MUSKIE_OPTIONAL_FIELDS, undefined, { acceptsFunder: label => key(label) === 'sasp' })
   signal.throwIfAborted()
   return calculateSaspMuskieReport(snapshot, start, end, signal, progress)
 }

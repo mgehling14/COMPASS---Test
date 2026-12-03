@@ -27,7 +27,10 @@ function ItemText({ item, context, result }: { item: TextItem; context: Expressi
     if (target) return <button type="button" key={position} className="impact-roster-record-link" onClick={() => actions.openRecord?.(target.source, target.id)}>{displayed}</button>
     const aggregate = /\b(?:countdistinct|countrows|count|sum|avg|max|min|first|last)\s*\(/i.test(run.value)
     if (actions && run.value.startsWith('=') && (aggregate || (typeof value === 'number' && /Fields!/i.test(run.value))) && displayed) {
-      return <button type="button" key={position} className="report-value-link" title="View contributing rows" onClick={() => actions.inspect({ title: 'Calculation details · ' + displayed, grain: 'calculation', rows: rdlEvidenceRows(run.value, context) })}>{displayed}</button>
+      return <button type="button" key={position} className="report-value-link" title="View contributing rows" onClick={() => {
+        const rows = rdlEvidenceRows(run.value, context)
+        actions.inspect({ title: 'Calculation details · ' + displayed, grain: 'calculation', rows: result.expandCalculationRows?.(rows, run.value) ?? rows })
+      }}>{displayed}</button>
     }
     return <span key={position} style={style(run.style, context)}>{displayed}</span>
   })}</div>)}</div>

@@ -187,6 +187,16 @@ export async function calculateNativeDesDvReport(snapshot: ReportSnapshot, repor
   }
   const datasets: Record<string, ReportRow[]> = { DES_DV_01_clients: firstClients, DES_DV_monthly_02_data: people, DES_DV_02_bednights: beds, DES_DV_exits: [...exits.values()], Native_DES_DV_turnaways: [...turnaways.values()], DVSV_Services_CO: services, DES_DV_monthly_02_MCBAHours: [...hoursByClient.values()], Native_DES_DV_Audit: audits }
   for (const [key, rows] of Object.entries(datasets)) if (!result.datasets[key]?.unavailable) result.datasets[key] = { rows: rows.map((row, index) => ({ ...row, __reportRowId: index + 1 })), columns: [...new Set(rows.flatMap(Object.keys))] }
+  const clientHours = result.datasets.DES_DV_monthly_02_MCBAHours?.rows
+  if (clientHours && result.datasets.DVSV_Services_CO?.rows) {
+    const summaries = new Set(clientHours)
+    result.expandCalculationRows = (selected, expression) => {
+      if (!/Fields!MCBA_Hours_Served\.Value/i.test(expression)) return selected
+      const clients = new Set(selected.filter(row => summaries.has(row)).map(row => row.Client_ProfileID))
+      if (!clients.size) return selected
+      return [...new Set([...selected.filter(row => !summaries.has(row)), ...services.filter(row => clients.has(row.Client_ProfileID) && row.NativeMCBAHours != null)])]
+    }
+  }
   result.warnings.push('Native DES DV preview: no SQL engine, WebAssembly, worker or direct hosted-asset downloads. Counts use actual GUID links and the selected dates. No source records are changed.')
   result.warnings.push('People Served resets October 1, counts continuing enrollments again, and permits one DV Outreach-to-other-program transfer count. TANF is from Enrollment; age is at first count. Unknown TANF is excluded; N/A is non-TANF as in the legacy query.')
   result.warnings.push(`DV Outreach yearly count uses the first ${options.outreachCountDate === 'service' ? 'actual Service date (legacy Section F)' : 'Program Enrollment start date'}. MCBA hours include all DV Outreach services in the selected period, regardless of category (including blank or legacy categories). Missing/invalid service minutes are flagged; no hours are invented.`)
