@@ -23,6 +23,7 @@ import { runQuarterlyReport } from './quarterlyReport'
 import QuarterlyReportView from './QuarterlyReportView'
 import type { QuarterlyFamily, QuarterlyPeriod, QuarterlyReportResult } from './quarterlyTypes'
 import ReportRecordDialog, { type ReportRecordAccess } from './ReportRecordDialog'
+import type ReportPdfPreview from './ReportPdfPreview'
 import './LegacyReports.css'
 import './ReportingWorkspace.css'
 
@@ -67,6 +68,9 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
   const [selected, setSelected] = useState('')
   const [recordTarget, setRecordTarget] = useState<{ source: string; id: string } | null>(null)
   const onOpenRecord = (source: string, id: string) => setRecordTarget({ source, id })
+  const workspace = useRef<HTMLElement>(null)
+  const printRequest = useRef(0)
+  const [printPreview, setPrintPreview] = useState<{ View?: typeof ReportPdfPreview; blob: Blob | null; error: string; filename: string } | null>(null)
   const [parameters, setParameters] = useState<Record<string, unknown>>(() => ({ ...defaults(), ...quarterlyDefaults('des-dv') })), [mappings, setMappings] = useState<ReportMappings>(() => structuredClone(DEFAULT_REPORT_MAPPINGS))
   const [result, setResult] = useState<LegacyReportResult | null>(null), [busy, setBusy] = useState(false), [progress, setProgress] = useState(''), [error, setError] = useState('')
   const [mappingTable, setMappingTable] = useState('ProgramEnrollment'), [schema, setSchema] = useState<ReportSchema | null>(null), [schemaBusy, setSchemaBusy] = useState(false)
@@ -89,10 +93,32 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
   const selectedPrograms: string[] = Array.isArray(parameters.Program_Name) ? parameters.Program_Name : []
   function choosePrograms(programs: string[]) { setParameters(current => ({ ...current, Program_Name: programs })); clear() }
   const selectionDisabled = busy || schemaBusy
-  useEffect(() => () => { request.current?.abort(); schemaRequest.current?.abort() }, [])
-  useEffect(() => { if (!canView) { request.current?.abort(); schemaRequest.current?.abort(); setResult(null) } }, [canView])
+  useEffect(() => () => { request.current?.abort(); schemaRequest.current?.abort(); printRequest.current++ }, [])
+  useEffect(() => { if (!canView) { request.current?.abort(); schemaRequest.current?.abort(); setResult(null); closePrintPreview() } }, [canView])
   useEffect(() => { if (!canManage) { schemaRequest.current?.abort(); setSchema(null); setMappings(structuredClone(DEFAULT_REPORT_MAPPINGS)); setNativeOptions(structuredClone(DEFAULT_NATIVE_DES_DV_OPTIONS)) } }, [canManage])
-  function clear() { setResult(null); setError(''); setProgress(''); setProgressPercent(undefined) }
+  function closePrintPreview() {
+    printRequest.current++
+    setPrintPreview(null)
+  }
+  async function previewReport() {
+    if (!result || !workspace.current) return
+    const token = ++printRequest.current
+    const filename = `${report.id}-${result.generatedAt.slice(0, 10)}.pdf`
+    setPrintPreview({ blob: null, error: '', filename })
+    try {
+      const { default: View } = await import('./ReportPdfPreview')
+      if (token !== printRequest.current) return
+      setPrintPreview({ View, blob: null, error: '', filename })
+      const [{ buildReportPrintContent }, { generateReportPdf }] = await Promise.all([import('./reportPrintContent'), import('./reportPdf')])
+      if (token !== printRequest.current || !workspace.current) return
+      const content = buildReportPrintContent(report, result, parameters, workspace.current)
+      const blob = await generateReportPdf(content)
+      if (token === printRequest.current) setPrintPreview({ View, blob, error: '', filename })
+    } catch {
+      if (token === printRequest.current) setPrintPreview(current => current && { ...current, error: 'Compass could not prepare the PDF. Close the preview and try again.' })
+    }
+  }
+  function clear() { closePrintPreview(); setResult(null); setError(''); setProgress(''); setProgressPercent(undefined) }
   function chooseReport(id: string) { const family = quarterlyFamily({ id }); setSelected(id); setParameters(current => ({ ...current, ...(family ? quarterlyDefaults(family) : defaults()) })); clear() }
   function changeField(field: string, value: string) { if (!canManage) return; setMappings((current) => ({ ...current, [mappingTable]: { ...current[mappingTable], fields: { ...current[mappingTable].fields, [field]: value } } })); clear() }
   async function inspectSchema() {
@@ -130,7 +156,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
 
   const family = quarterly ? familyDisplay[quarterly] : null
   return (
-    <article className="reporting-workspace">
+    <article className="reporting-workspace" ref={workspace}>
       <nav className="reporting-navigation" aria-label="Report selection">
         <label className="reporting-report-selector">
           Report
@@ -211,7 +237,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
               {quarterly ? 'Run report' : 'View Report'}
             </button>
             {busy ? <button type="button" className="secondary" onClick={() => request.current?.abort()}>Cancel</button> : null}
-            {result && !quarterly ? <button type="button" className="secondary" onClick={() => window.print()}>Print Displayed Report</button> : null}
+            {result && !quarterly ? <button type="button" className="secondary" onClick={previewReport}>Print report</button> : null}
           </div>
         </div>
 
@@ -222,7 +248,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
         {error ? <p className="error" role="alert">{error}</p> : null}
 
         {result && quarterly && 'quarterly' in result ? (
-          <QuarterlyReportView onOpenRecord={onOpenRecord} key={`${selected}-${result.generatedAt}`} result={result as QuarterlyReportResult} />
+          <QuarterlyReportView onPrint={previewReport} onOpenRecord={onOpenRecord} key={`${selected}-${result.generatedAt}`} result={result as QuarterlyReportResult} />
         ) : result ? (
           <>
             <section className="legacy-report-validation">
@@ -380,6 +406,9 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
           </details>
         ) : null}
       </div> : <div className="reporting-content"><header className="reporting-heading"><h2>Reporting</h2><p>Select a report above to choose its parameters and run it.</p></header></div>}
+      {printPreview && (printPreview.View
+        ? <printPreview.View blob={printPreview.blob} error={printPreview.error} filename={printPreview.filename} onClose={closePrintPreview} />
+        : <div role="status">{printPreview.error || 'Preparing print preview…'} <button type="button" className="secondary" onClick={closePrintPreview}>Close</button></div>)}
       {recordTarget && <ReportRecordDialog key={recordTarget.source + recordTarget.id} access={recordAccess?.(recordTarget.source)} id={recordTarget.id} close={() => setRecordTarget(null)} />}
     </article>
   )

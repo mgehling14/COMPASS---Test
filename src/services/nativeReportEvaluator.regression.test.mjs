@@ -140,3 +140,23 @@ for (const report of catalog.reports) test('native result statically renders sup
   assert.ok(html.length > 100)
 })
 test.after(() => { conn.close(); db.reset() })
+
+test('PDF layout includes every RDL detail row while the screen stays paginated', () => {
+  const member = { name: '', expressions: [], filters: [], sorts: [], hidden: '', header: [], members: [] }
+  const label = { kind: 'text', name: 'Label', style: {}, paragraphs: [[{ value: '=Fields!Label.Value', style: {} }]] }
+  const report = {
+    title: 'Synthetic details',
+    items: [{
+      kind: 'table', name: 'Details', dataset: 'Rows', style: {}, filters: [], sorts: [],
+      rows: [[{ items: [label], rowSpan: 1, colSpan: 1 }]],
+      rowMembers: [{ ...member, name: 'Detail' }], columnMembers: [member],
+    }],
+  }
+  const rows = Array.from({ length: 523 }, (_, index) => ({ Label: 'Record #' + index }))
+  const result = { datasets: { Rows: { rows } }, warnings: [], displayIds: {}, generatedAt: '2026-10-14T12:00:00Z' }
+  const render = (printAllPages) => renderToStaticMarkup(React.createElement(View, { report, result, parameters: {}, expandDetails: true, printAllPages }))
+  assert.doesNotMatch(render(false), /Record #522/)
+  const pdf = render(true)
+  assert.match(pdf, /Record #522/)
+  assert.equal((pdf.match(/Record #\d+/g) || []).length, 523)
+})

@@ -8,6 +8,7 @@ import type { ExpressionContext, LegacyReport, LegacyReportResult, ReportItem, R
 import { reportRecordTarget } from './reportRecordTarget'
 import ReportRowsDialog, { type OpenReportRecord, type ReportRows } from './ReportRowsDialog'
 
+const PrintAllPages = createContext(false)
 const InspectRows = createContext<{ inspect: (data: ReportRows) => void; openRecord?: OpenReportRecord } | null>(null)
 
 class ReportSectionBoundary extends Component<{ children: ReactNode; label: string }, { message: string }> {
@@ -43,7 +44,11 @@ function ReportItems({ items, context, result }: { items: ReportItem[]; context:
   return <>{items.map((item, index) => <ReportSectionBoundary key={`${item.name}-${index}-${reportDateDisplay(result.generatedAt)}`} label={item.name}>{item.kind === 'text' ? <ItemText item={item} context={context} result={result} /> : <ReportTable table={item} context={context} result={result} />}</ReportSectionBoundary>)}</>
 }
 function ReportTable({ table, context, result }: { table: TableItem; context: ExpressionContext; result: LegacyReportResult }) {
+  const printAllPages = useContext(PrintAllPages)
   const [page, setPage] = useState(0)
+  const labelRows = useMemo(() => table.rows.map(cells => cells.every(cell =>
+    cell.items.every(item => item.kind === 'text' && item.paragraphs.every(runs => runs.every(run => !run.value.startsWith('=')))))),
+  [table])
   const computed = useMemo(() => {
     try {
       const dataset = result.datasets[table.dataset]
@@ -59,9 +64,9 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
     return <section className="legacy-report-section"><div className="legacy-report-scroll"><table style={style(table.style, context)}>
       <caption className="legacy-report-section-name">{table.dataset} • {table.name}</caption>
       {hasColumnHeaders ? <thead><tr>{hasRowHeaders ? <th scope="col">Group</th> : null}{axes.columns.map((column, index) => <th scope="col" key={index}>{column.headers.map((header, position) => <ReportItems key={position} items={header.member.header} context={header.context} result={result} />)}</th>)}</tr></thead> : null}
-      <tbody>{axes.rows.slice(currentPage * 500, currentPage * 500 + 500).map((row, rowPosition) => {
+      <tbody>{(printAllPages ? axes.rows : axes.rows.slice(currentPage * 500, currentPage * 500 + 500)).map((row, rowPosition) => {
         let skip = 0
-        return <tr key={rowPosition}>{hasRowHeaders ? <th scope="row">{row.headers.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}</th> : null}{axes.columns.map((column, columnPosition) => {
+        return <tr key={rowPosition} data-report-labels={(!hasRowHeaders && labelRows[row.index]) || undefined}>{hasRowHeaders ? <th scope="row">{row.headers.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}</th> : null}{axes.columns.map((column, columnPosition) => {
           if (skip) { skip--; return null }
           const cell = table.rows[row.index]?.[column.index]
           if (!cell) throw new Error('RDL body and group hierarchy do not align.')
@@ -70,12 +75,12 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
           return <td key={columnPosition} colSpan={cell.colSpan} rowSpan={cell.rowSpan}><ReportItems items={cell.items} context={current} result={result} /></td>
         })}</tr>
       })}</tbody>
-    </table></div>{!axes.rows.length ? <p className="hint">No matching detail rows for this section.</p> : null}{axes.rows.length > 500 ? <><div className="legacy-report-actions"><button type="button" className="secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous detail page</button><span>Page {currentPage + 1} of {pageCount} • {axes.rows.length.toLocaleString()} grouped/detail rows</span><button type="button" className="secondary" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next detail page</button></div><p className="legacy-report-unavailable">Aggregates use all records; detail pages show 500 rows at a time. Download the full dataset for the complete detail list. Printing includes only the current detail page.</p></> : null}</section>
+    </table></div>{!axes.rows.length ? <p className="hint">No matching detail rows for this section.</p> : null}{!printAllPages && axes.rows.length > 500 ? <><div className="legacy-report-actions"><button type="button" className="secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous detail page</button><span>Page {currentPage + 1} of {pageCount} • {axes.rows.length.toLocaleString()} grouped/detail rows</span><button type="button" className="secondary" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next detail page</button></div><p className="legacy-report-unavailable">Aggregates use all records; detail pages show 500 rows at a time. Download the full dataset for the complete detail list. The report PDF includes all pages of these rows.</p></> : null}</section>
   } catch (error) { return <section className="legacy-report-unavailable"><h4>{table.dataset || table.name}</h4><p>Layout/calculation needs review: {String((error as Error)?.message || error)}</p></section> }
 }
-export default function LegacyReportView({ report: sourceReport, result, parameters, expandDetails = false, onOpenRecord }: { report: LegacyReport; result: LegacyReportResult; parameters: Record<string, unknown>; expandDetails?: boolean; onOpenRecord?: OpenReportRecord }) {
+export default function LegacyReportView({ report: sourceReport, result, parameters, expandDetails = false, printAllPages = false, onOpenRecord }: { report: LegacyReport; result: LegacyReportResult; parameters: Record<string, unknown>; expandDetails?: boolean; printAllPages?: boolean; onOpenRecord?: OpenReportRecord }) {
   const [drill, setDrill] = useState<ReportRows | null>(null)
   const report = useMemo(() => prepareOvwReportLayout(sourceReport), [sourceReport])
   const context = useMemo<ExpressionContext>(() => ({ rows: [], parameters, scopes: Object.fromEntries(Object.entries(result.datasets).filter(([, dataset]) => !dataset.unavailable).map(([name, dataset]) => [name, dataset.rows || []])), globals: { ExecutionTime: result.generatedAt, ReportName: report.title, ReportServerUrl: '', ReportFolder: 'COMPASS Reports', ExpandDetails: expandDetails } }), [expandDetails, parameters, report.title, result])
-  return <div className="legacy-report-output"><h3>{report.title}</h3><p className="hint">Generated {reportDateDisplay(result.generatedAt)}. Current program labels are shown; source calculations use compatibility labels to preserve legacy grouping.</p><InspectRows.Provider value={{ inspect: setDrill, openRecord: onOpenRecord }}><ReportItems items={report.items} context={context} result={result} /></InspectRows.Provider>{drill && <ReportRowsDialog data={drill} displayIds={result.displayIds} recordSources={result.recordSources} openRecord={onOpenRecord} close={() => setDrill(null)} />}</div>
+  return <div className="legacy-report-output" data-rdl-expanded={expandDetails}><h3>{report.title}</h3><p className="hint">Generated {reportDateDisplay(result.generatedAt)}. Current program labels are shown; source calculations use compatibility labels to preserve legacy grouping.</p><InspectRows.Provider value={{ inspect: setDrill, openRecord: onOpenRecord }}><PrintAllPages.Provider value={printAllPages}><ReportItems items={report.items} context={context} result={result} /></PrintAllPages.Provider></InspectRows.Provider>{drill && <ReportRowsDialog data={drill} displayIds={result.displayIds} recordSources={result.recordSources} openRecord={onOpenRecord} close={() => setDrill(null)} />}</div>
 }
