@@ -236,3 +236,17 @@ test('Exhibit E DQ source plans keep true exits independent of service data and 
     } else assert.match(result.datasets.DES_DV_monthly_02_MCBAHours.unavailable, /Service read failed/)
   }
 })
+
+test('served check keeps earliest source ties, fiscal reset and historical enrollment flags while hours retain every service', () => {
+  const snapshot = { Client_Profile: [{ document_id: 'a' }, { document_id: 'b' }], documents: [{ ParentId: 'a', RecordId: 'outreach' }, { ParentId: 'b', RecordId: 'other' }],
+    ProgramEnrollment: [{ RecordID: 'outreach', ServiceStartDate: '2024-01-01' }, { RecordID: 'other', ServiceStartDate: '2024-01-01' }],
+    Services: [], Links: [] }
+  for (const [id, date, enrollment] of [['other', '2024-01-01', 'other'], ['history', '2025-09-30', 'outreach'], ['last', '2026-09-30', 'outreach'], ['first', '2026-01-01', 'outreach'], ['equal', '2026-01-01', 'outreach'], ['reset', '2026-10-01', 'outreach']]) {
+    snapshot.Services.push({ RecordID: id, DateofService: date, ProgramEnrollment: 'CAAFA Outreach' })
+    snapshot.Links.push({ LinkFromId: id, LinkToId: enrollment })
+  }
+  const scoped = calendar.desExhibitEDqServedScope(snapshot, params)
+  assert.deepEqual(Array.from(scoped.Services, r => r.RecordID), ['history', 'first', 'reset'])
+  assert.deepEqual(Array.from(scoped.ProgramEnrollment, r => r.RecordID), ['outreach'])
+  assert.equal(snapshot.Services.length, 6)
+})

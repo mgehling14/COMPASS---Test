@@ -139,7 +139,7 @@ function mappedValue(row: ReportRow, field: string, schema: ReportSchema, labels
   if (attribute.AttributeType === 'DateTime') { const value = String(raw).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0001')) throw new Error(`Invalid source date in ${field}.`); return preserveTime ? String(raw) : value }
   return typeof raw === 'string' ? legacyLabel(raw) : raw
 }
-export async function loadReportSnapshot(required: Record<string, string[]>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string, percent?: number) => void, dateScopes: Record<string, ReportDateScope> = {}, optionalFields: Record<string, string[]> = {}, acceptsServiceProgram?: (program: string) => boolean, scopeFilters?: { serviceHistoryFilter?: (verifiedDateField: string, eligibleEnrollments: ReportRow[]) => string; restrictEnrollments?: boolean; acceptsFunder?: (label: string) => boolean }): Promise<ReportSnapshot> {
+export async function loadReportSnapshot(required: Record<string, string[]>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string, percent?: number) => void, dateScopes: Record<string, ReportDateScope> = {}, optionalFields: Record<string, string[]> = {}, acceptsServiceProgram?: (program: string) => boolean, scopeFilters?: { serviceHistoryBoundaries?: string[]; serviceHistoryFilter?: (verifiedDateField: string, eligibleEnrollments: ReportRow[]) => string; restrictEnrollments?: boolean; acceptsFunder?: (label: string) => boolean }): Promise<ReportSnapshot> {
   const result: ReportSnapshot = { tables: {}, unavailable: {}, displayIds: {}, warnings: [] }, rawTables: Record<string, { rows: ReportRow[]; schema: ReportSchema; clientLookup?: string }> = {}
   // These are relationship adapters, not actual legacy Dataverse tables.
   const names = Object.keys(required).filter((name) => !['documents', 'Links', 'HouseholdLinks', 'Ref_Dates', 'Ref_ShelterCapacity'].includes(name))
@@ -286,7 +286,35 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
         return attr?.AttributeType === 'Lookup' || (!labels[field] && (attr?.AttributeType === 'Picklist' || attr?.AttributeTypeName?.Value === 'MultiSelectPicklistType'))
       })
       let count = 0
-      const records = await readDataverseRecordPages(organization(), mapping.alias, { '$select': [...new Set([schema.PrimaryIdAttribute, ...selects])].join(','), '$orderby': `${schema.PrimaryIdAttribute} asc`, ...(filters.length ? { '$filter': filters.join(' and ') } : {}) }, !local(), async (parameters, url) => { const page = await read(mapping.alias, parameters, signal, url, formattedValues); count += payloadRows(page).length; progress(`${name}: ${count.toLocaleString()} records read…`); return page })
+      async function readPages(range = '') {
+        const restrictions = [...filters, range].filter(Boolean)
+        const parameters = { '$select': [...new Set([schema.PrimaryIdAttribute, ...selects])].join(','), '$orderby': schema.PrimaryIdAttribute + ' asc', ...(restrictions.length ? { '$filter': restrictions.join(' and ') } : {}) }
+        return readDataverseRecordPages(organization(), mapping.alias, parameters, !local(), async (parameters, url) => {
+          const page = await read(mapping.alias, parameters, signal, url, formattedValues)
+          count += payloadRows(page).length
+          progress(name + ': ' + count.toLocaleString() + ' records read…')
+          return page
+        })
+      }
+      const boundaries = name === 'Services' ? scopeFilters?.serviceHistoryBoundaries : undefined
+      const dateField = mappingField(mapping, 'DateofService')
+      let records: ReportRow[]
+      if (boundaries?.length && IDENTIFIER.test(dateField) && schema.Attributes.some(a => a.LogicalName === dateField && a.AttributeType === 'DateTime')) {
+        if (boundaries.length > 3 || boundaries.some((day, index) => !/^\d{4}-\d{2}-\d{2}$/.test(day) || (index > 0 && day <= boundaries[index - 1]))) throw new Error('Invalid service history boundaries.')
+        // Disjoint ranges retain undated services, all earlier history and all future rows.
+        const dates = boundaries.map(day => day + 'T00:00:00Z')
+        const bands = ['(' + dateField + ' eq null or ' + dateField + ' lt ' + dates[0] + ')',
+          ...dates.slice(1).map((day, i) => '(' + dateField + ' ge ' + dates[i] + ' and ' + dateField + ' lt ' + day + ')'),
+          dateField + ' ge ' + dates[dates.length - 1]]
+        const pages = await Promise.all(bands.map(readPages))
+        // Restore Dataverse uniqueidentifier order across bands, including equal-date service ties.
+        const sorted = pages.flat().map(row => {
+          const bytes = cleanGuid(row[schema.PrimaryIdAttribute]).replaceAll('-', '').match(/../g) || []
+          const key = [10, 11, 12, 13, 14, 15, 8, 9, 7, 6, 5, 4, 3, 2, 1, 0].map(i => bytes[i]).join('')
+          return { row, key }
+        })
+        records = sorted.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0).map(entry => entry.row)
+      } else records = await readPages()
       // Source reads overlap; no row can enter a report until its linked parents
       // have finished eligibility checks under this user's Dataverse access.
       for (const parent of [clientLookup ? 'Client_Profile' : '', mapping.enrollmentLookup ? 'ProgramEnrollment' : '', mapping.householdLookup ? 'Household' : ''].filter(Boolean)) {

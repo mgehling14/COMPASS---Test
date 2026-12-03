@@ -40,6 +40,29 @@ export function desExhibitEDqClients(tables: Record<string, ReportRow[]>, parame
   return clients.filter(row => clientIds.has(row.document_id))
 }
 
+// The served view ranks the earliest outreach service per client and fiscal year.
+// Within one enrollment/year later services have identical enrollment status flags.
+// Original order resolves equally dated service ties, as in the compiled view.
+export function desExhibitEDqServedScope(tables: Record<string, ReportRow[]>, parameters: Record<string, unknown>) {
+  const clients = desExhibitEDqClients(tables, parameters)
+  const clientIds = new Set(clients.map(row => row.document_id))
+  const documents = (tables.documents || []).filter(row => clientIds.has(row.ParentId))
+  const enrolled = new Set(documents.map(row => row.RecordId))
+  const links = (tables.Links || []).filter(row => enrolled.has(row.LinkToId))
+  const parents = new Map(links.map(row => [row.LinkFromId, row.LinkToId]))
+  const earliest = new Map<string, { when: string; id: unknown }>()
+  for (const row of tables.Services || []) {
+    const parent = parents.get(row.RecordID), when = date(row.DateofService)
+    if (!parent || !when || !/^CAAFA Outreach/i.test(String(row.ProgramEnrollment ?? ''))) continue
+    const key = String(parent) + '|' + (Number(when.slice(0, 4)) + Number(when.slice(5, 7) >= '10'))
+    const existing = earliest.get(key)
+    if (!existing || when < existing.when) earliest.set(key, { when, id: row.RecordID })
+  }
+  const serviceIds = new Set([...earliest.values()].map(row => row.id))
+  return { ...tables, Client_Profile: clients, documents, ProgramEnrollment: (tables.ProgramEnrollment || []).filter(row => enrolled.has(row.RecordID)),
+    Links: links.filter(row => serviceIds.has(row.LinkFromId)), Services: (tables.Services || []).filter(row => serviceIds.has(row.RecordID)) }
+}
+
 export function ovwFiscalPeriod(value: string): { fiscalYear: number; quarter: string } {
   const valid = date(value)
   if (!valid) throw new Error('A valid date is required for the OVW fiscal calendar.')

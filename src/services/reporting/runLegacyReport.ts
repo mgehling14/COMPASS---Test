@@ -7,7 +7,7 @@ import { currentReportDate, reportDate, reportDay } from '../desDvReport'
 import { applyReportFilters, evaluateRdl, rowValue } from './rdlExpressions'
 import { loadReportSnapshot, type ReportDateScope } from './reportDataverse'
 import { planLegacyReport } from './reportPlan'
-import { buildOvwFiscalCalendar, desExhibitEDqClients, usesDesExhibitEDqCalendar, usesOvwFiscalCalendar } from './ovwFiscalCalendar'
+import { buildOvwFiscalCalendar, desExhibitEDqServedScope, usesDesExhibitEDqCalendar, usesOvwFiscalCalendar } from './ovwFiscalCalendar'
 import type { ReportMappings } from './reportMappings'
 import type { ExpressionContext, LegacyReport, LegacyReportResult, ReportCatalog, ReportRow } from './reportTypes'
 
@@ -46,6 +46,9 @@ export async function runLegacyReport(report: LegacyReport, catalog: ReportCatal
     }
   }
   const snapshot = await loadReportSnapshot(plan.required, mappings, signal, progress, dateScopes, {}, serviceProgram, {
+    serviceHistoryBoundaries: usesDesExhibitEDqCalendar(report) ? [
+      (Number(asOf.slice(0, 4)) - 2) + '-01-01', (Number(asOf.slice(0, 4)) - 2) + '-07-01', (Number(asOf.slice(0, 4)) - 1) + '-07-01',
+    ] : undefined,
     serviceHistoryFilter: isAnnualDemographics(report) ? (field, enrollments) => redundantAnnualServiceYears(field, enrollments, Number(parameters.fiscal_year), asOf) : undefined,
     restrictEnrollments: ovw || acjc,
     acceptsFunder: ovw ? label => label.toLowerCase() === 'ovw-late life' : undefined,
@@ -60,7 +63,7 @@ export async function runLegacyReport(report: LegacyReport, catalog: ReportCatal
     output.datasets.DES_DV_monthly_02_MCBAHours = native.datasets.DES_DV_monthly_02_MCBAHours
     output.expandCalculationRows = native.expandCalculationRows
     snapshot.warnings.push(...native.warnings.filter(message => /MCBA hours include|Missing.invalid service minutes/.test(message)))
-    snapshot.tables.Client_Profile = desExhibitEDqClients(snapshot.tables, parameters)
+    snapshot.tables = desExhibitEDqServedScope(snapshot.tables, parameters)
     snapshot.tables.Ref_Dates = buildOvwFiscalCalendar(parameters, snapshot.tables.Services || [], { rows: snapshot.tables.ProgramEnrollment || [], asOf })
     delete snapshot.unavailable.Ref_Dates
     snapshot.warnings.push('Exhibit E client data quality groups first-served rows by the October reporting year and the selected Month Served.')
