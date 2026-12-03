@@ -160,3 +160,13 @@ test('PDF layout includes every RDL detail row while the screen stays paginated'
   assert.match(pdf, /Record #522/)
   assert.equal((pdf.match(/Record #\d+/g) || []).length, 523)
 })
+
+test('grouped RDL tables supply repeatable PDF column labels without revealing hidden detail values', () => {
+  const report = catalog.reports.find(entry => entry.id === 'des-dv-bednight-dq-v26-0')
+  const table = report.items.find(entry => entry.kind === 'table')
+  const result = { datasets: { [table.dataset]: { rows: [{ Client_ProfileID: 'hidden-detail-marker', Bednights: 2, Program: 'Example' }] } }, warnings: [], displayIds: {}, generatedAt: '2026-11-01' }
+  const html = renderToStaticMarkup(React.createElement(View, { report, result, parameters: {}, expandDetails: true, printAllPages: true }))
+  const head = html.match(/<thead hidden="">(.*?)<\/thead>/s)?.[1] || ''
+  for (const label of ['Group', 'ID', 'Name', 'Start Date', 'End Date', 'Bed Nights']) assert.ok(head.includes('>' + label + '</th>'), label)
+  assert.doesNotMatch(html, /hidden-detail-marker/)
+})

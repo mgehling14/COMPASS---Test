@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf'
-import { autoTable } from 'jspdf-autotable'
+import { __createTable as layoutTable, __drawTable as drawTable } from 'jspdf-autotable'
 import leafLogo from '../../assets/report-pdf/a-new-leaf.png?inline'
 import regular from '../../assets/report-pdf/OpenSans-Regular.ttf?inline'
 import semibold from '../../assets/report-pdf/OpenSans-SemiBold.ttf?inline'
@@ -45,7 +45,10 @@ export async function generateReportPdf(input: ReportPdfInput): Promise<Blob> {
     if (!text.trim()) return
     font(size, bold, color)
     const lines: string[] = pdf.splitTextToSize(text, usable - 1)
-    for (const line of lines) {
+    // When a paragraph crosses pages, keep at least two lines on either side.
+    for (const [index, line] of lines.entries()) {
+      const remaining = lines.length - index
+      if (remaining > 1 && (index === 0 || remaining === 2)) space(2 * leading)
       space(leading)
       pdf.text(line, margin, y + size)
       y += leading
@@ -62,14 +65,21 @@ export async function generateReportPdf(input: ReportPdfInput): Promise<Blob> {
     const headers = section.headers || []
     const rows = section.rows || []
     const count = columnCount(section)
-    font(14, true, green)
-    const headingHeight = pdf.splitTextToSize(section.title || '', usable - 1).length * 19
-    space(headingHeight + (count ? 66 : 26))
-    paragraph(section.title, 14, true, green, 19)
-    if (section.title) y += 5
-    for (const text of section.paragraphs || []) {
-      paragraph(text, 9.5, false, ink, 14)
-      y += 4
+    function lineHeight(value: string, size: number, bold: boolean, leading: number) {
+      if (!value.trim()) return 0
+      font(size, bold, ink)
+      return pdf.splitTextToSize(value, usable - 1).length * leading
+    }
+    const paragraphs = section.paragraphs || []
+    const headingHeight = lineHeight(section.title, 14, true, 19) + (section.title ? 5 : 0)
+    const introHeight = headingHeight + paragraphs.reduce((sum, value) => sum + lineHeight(value, 9.5, false, 14) + 4, 0)
+    function introduction() {
+      paragraph(section.title, 14, true, green, 19)
+      if (section.title) y += 5
+      for (const value of paragraphs) {
+        paragraph(value, 9.5, false, ink, 14)
+        y += 4
+      }
     }
     if (count) {
       // Repeat the first column on each horizontal panel so wide records keep their identity.
@@ -80,19 +90,16 @@ export async function generateReportPdf(input: ReportPdfInput): Promise<Blob> {
         groups.push([0, ...columns.slice(index, index + maxColumns - 1)])
       }
       for (const [index, group] of groups.entries()) {
-        if (index) nextPage()
         const tableTitle = groups.length > 1 ? `${section.title} · Columns ${index ? group[1] + 1 : 1}–${group[group.length - 1] + 1} of ${count}` : section.title
-        if (groups.length > 1) {
-          paragraph(tableTitle, 9, true, green, 14)
-          y += 4
-        }
-        space(46)
-        const firstPage = pdf.getNumberOfPages()
-        autoTable(pdf, {
+        const continuation = tableTitle + ' (continued)'
+        const continuationHeight = tableTitle ? lineHeight(continuation, 9, true, 12) + 5 : 0
+        const bandHeight = groups.length > 1 ? lineHeight(tableTitle, 9, true, 14) + 4 : 0
+        let firstPage: number
+        const table = layoutTable(pdf, {
           head: headers.length ? [group.map(column => headers[column] || '')] : [],
           body: rows.map(row => group.map(column => row[column] ?? '')),
           startY: y,
-          margin: { left: margin, right: margin, top: contentTop + 17, bottom: footerSpace },
+          margin: { left: margin, right: margin, top: contentTop + continuationHeight, bottom: footerSpace },
           theme: 'plain', showHead: 'everyPage', rowPageBreak: 'avoid',
           styles: { font: 'OpenSans', fontSize: 9, textColor: ink, cellPadding: 5, overflow: 'linebreak', valign: 'middle', lineColor: rule, lineWidth: { bottom: 0.4 } },
           headStyles: { fillColor: green, textColor: '#FFFFFF', fontStyle: 'bold', fontSize: 8.5 },
@@ -100,13 +107,44 @@ export async function generateReportPdf(input: ReportPdfInput): Promise<Blob> {
           willDrawPage: () => {
             if (pdf.getNumberOfPages() > firstPage && tableTitle) {
               font(9, true, green)
-              const continued = pdf.splitTextToSize(tableTitle + ' (continued)', usable)[0]
-              pdf.text(continued, margin, contentTop + 8)
+              const lines: string[] = pdf.splitTextToSize(continuation, usable - 1)
+              lines.forEach((line, i) => pdf.text(line, margin, contentTop + 9 + i * 12))
             }
           },
           didDrawPage: data => { if (data.cursor) y = data.cursor.y },
         })
+        const headHeight = table.getHeadHeight(table.columns)
+        const firstRowHeight = table.body[0]?.height || 0
+        const availableOnFreshPage = floor - table.settings.margin.top - headHeight
+        // AutoTable keeps ordinary rows whole. Reserve the actual measured first
+        // row, or two lines when an oversized row must itself span pages.
+        const tableStartHeight = headHeight + (firstRowHeight > availableOnFreshPage ? 34 : firstRowHeight)
+        if (!index) {
+          const together = introHeight + bandHeight + tableStartHeight
+          if (together <= floor - contentTop) space(together)
+          else space(headingHeight + Math.min(28, introHeight - headingHeight))
+          introduction()
+        } else {
+          const bandTotal = bandHeight + headHeight + table.body.reduce((sum, row) => sum + row.height, 0)
+          if (y + 16 + bandTotal <= floor) y += 16
+          else nextPage()
+        }
+        const beforeSpace = pdf.getNumberOfPages()
+        space(bandHeight + tableStartHeight)
+        if (groups.length > 1) {
+          paragraph(tableTitle, 9, true, green, 14)
+          y += 4
+        } else if (beforeSpace !== pdf.getNumberOfPages() && section.title) {
+          paragraph(continuation, 9, true, green, 12)
+          y += 5
+        }
+        table.settings.startY = y
+        firstPage = pdf.getNumberOfPages()
+        drawTable(pdf, table)
       }
+    } else {
+      space(headingHeight + Math.min(introHeight - headingHeight, 28))
+      introduction()
     }
     y += 16
   }

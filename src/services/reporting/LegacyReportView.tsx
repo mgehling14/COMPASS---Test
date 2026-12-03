@@ -61,8 +61,15 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
   const pageCount = Math.max(1, Math.ceil(axes.rows.length / 500)), currentPage = Math.min(page, pageCount - 1)
   try {
     const hasRowHeaders = axes.rows.some((row) => row.headers.length), hasColumnHeaders = axes.columns.some((column) => column.headers.length)
+    // Some grouped RDLs hide their static heading text in the body. Preserve
+    // its labels for PDF continuation pages without exposing hidden row values.
+    const labelRow = hasRowHeaders && !hasColumnHeaders ? table.rows.find((cells, i) => labelRows[i] && cells.filter(cell =>
+      cell.items.some(item => item.kind === 'text' && item.paragraphs.some(runs => runs.some(run => run.value.trim())))).length > 1) : undefined
+    const printHeaders = labelRow && ['Group', ...axes.columns.map(column => (labelRow[column.index]?.items || []).map(item =>
+      item.kind === 'text' ? item.paragraphs.map(runs => runs.map(run => run.value).join('')).join(' ') : '').join(' ').trim())]
     return <section className="legacy-report-section"><div className="legacy-report-scroll"><table style={style(table.style, context)}>
       <caption className="legacy-report-section-name">{table.dataset} • {table.name}</caption>
+      {printHeaders && <thead hidden><tr>{printHeaders.map((label, i) => <th scope="col" key={i}>{label}</th>)}</tr></thead>}
       {hasColumnHeaders ? <thead><tr>{hasRowHeaders ? <th scope="col">Group</th> : null}{axes.columns.map((column, index) => <th scope="col" key={index}>{column.headers.map((header, position) => <ReportItems key={position} items={header.member.header} context={header.context} result={result} />)}</th>)}</tr></thead> : null}
       <tbody>{(printAllPages ? axes.rows : axes.rows.slice(currentPage * 500, currentPage * 500 + 500)).map((row, rowPosition) => {
         let skip = 0
