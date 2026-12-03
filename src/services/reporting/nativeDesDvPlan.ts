@@ -1,4 +1,4 @@
-import type { LegacyReport, ReportItem } from './reportTypes'
+import type { LegacyReport, ReportItem, ReportMember } from './reportTypes'
 import type { ReportPlan } from './reportPlan'
 
 export const NATIVE_DES_DV_ID = 'des-dv-monthly-report-exhibit-e-v26-0'
@@ -10,6 +10,17 @@ export const DEFAULT_NATIVE_DES_DV_OPTIONS: NativeDesDvOptions = {
 const core: Record<string, string[]> = {
   Client_Profile: ['document_id', 'first_name', 'last_name', 'dob'],
   ProgramEnrollment: ['RecordID', 'Program', 'ProgramType', 'ServiceStartDate', 'ServiceEndDate', 'EnrollmentStatus', 'ClientType', 'TANFEligible', 'ReasonTurnedAway', 'SafeLoc'],
+}
+export const EXHIBIT_E_CLIENT_DQ_ID = 'des-dv-client-dq-exhibit-e-v25-0'
+export const EXHIBIT_E_HOUR_REQUIREMENTS = {
+  Client_Profile: ['document_id', 'first_name', 'last_name'],
+  ProgramEnrollment: ['RecordID', 'Program', 'ProgramType', 'EnrollmentStatus', 'ServiceStartDate', 'ServiceEndDate'],
+  Services: ['RecordID', 'DateofService', 'InHours'],
+}
+export const EXHIBIT_E_EXITS_DQ_ID = 'des-dv-client-exits-dq-exhibit-e-v25-0'
+export const EXHIBIT_E_EXIT_REQUIREMENTS = {
+  Client_Profile: ['document_id', 'first_name', 'last_name'],
+  ProgramEnrollment: ['RecordID', 'Program', 'ProgramType', 'EnrollmentStatus', 'ServiceStartDate', 'ServiceEndDate', 'DischargeStatus', 'ExitDestination', 'SafeLoc'],
 }
 const serviceFields = ['RecordID', 'DateofService', 'InHours', 'ServiceCategory', 'Service', 'ServiceSite', 'Wheredidyourefer', 'Funder', 'DirectServiceCategories', 'CriminalCivilJusticeAssistance', 'EmotionalSupportorSafetyServices', 'InformationandReferral', 'PersonalAdvocacyAccompaniment', 'ShelterHousingServices']
 export const NATIVE_DES_DV_REQUIREMENTS: Record<string, string[]> = {
@@ -35,6 +46,37 @@ export function planNativeDesDvReport(report: LegacyReport): ReportPlan {
 // Keep the supplied layout, with only explicit current-system adaptations.
 // Do not mutate the catalog shared by other reports or execute supplied SQL.
 export function prepareNativeDesDvReport(source: LegacyReport): LegacyReport {
+  if (source.id === EXHIBIT_E_EXITS_DQ_ID || source.id === EXHIBIT_E_CLIENT_DQ_ID) {
+    const report = structuredClone(source)
+    const exits = source.id === EXHIBIT_E_EXITS_DQ_ID
+    const table = report.items.find(item => item.kind === 'table' && (exits || item.dataset === 'DES_DV_monthly_02_MCBAHours'))
+    if (!table || table.kind !== 'table') return report
+    function visitMember(member: ReportMember) {
+      member.hidden = ''
+      member.toggle = ''
+      if (exits && member.name === 'CLIENTPROFILEID') member.expressions = ['=Fields!T2_RecordID.Value']
+      for (const item of member.header) if (item.kind === 'text') item.hidden = ''
+      for (const cell of member.header) if (cell.kind === 'text') for (const run of cell.paragraphs.flat()) {
+        if (exits) run.value = run.value.replace('Total Clients Served:', 'Distinct clients exited:')
+      }
+      member.members.forEach(visitMember)
+    }
+    table.rowMembers.forEach(visitMember)
+    for (const row of table.rows) for (const cell of row) for (const item of cell.items) if (item.kind === 'text') item.hidden = ''
+    if (!exits) return report
+    for (const [label, field] of [['Enrollment', 'T2_RecordID'], ['Discharge status', 'DischargeStatus'], ['Exit destination', 'ExitDestination']]) {
+      table.columnMembers.push(structuredClone(table.columnMembers[0]))
+      for (const [index, row] of table.rows.entries()) {
+        const cell = structuredClone(row[0])
+        for (const item of cell.items) if (item.kind === 'text') {
+          item.name = field + index
+          item.paragraphs = [[{ value: index ? '=Fields!' + field + '.Value' : label, style: item.paragraphs[0][0].style }]]
+        }
+        row.push(cell)
+      }
+    }
+    return report
+  }
   if (!isNativeDesDvReport(source)) return source
   const report = structuredClone(source)
   const original = report.datasets.find((dataset) => dataset.name === 'DES_DV_monthly_02_data')!

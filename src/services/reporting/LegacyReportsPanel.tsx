@@ -18,7 +18,7 @@ import { DES_BOS_REPORTS, isDesBosReport, planDesBosReport } from './desBosPlan'
 import { runDesBosReport } from './desBosReport'
 import { reportCsv } from '../desDvReport'
 import { DEFAULT_NATIVE_DES_DV_OPTIONS, isNativeDesDvReport, prepareNativeDesDvReport, type NativeDesDvOptions } from './nativeDesDvPlan'
-import type { LegacyReportResult, ReportCatalog } from './reportTypes'
+import type { LegacyReport, LegacyReportResult, ReportCatalog } from './reportTypes'
 import { prepareQuarterlyReport, quarterlyFamily, quarterlyPeriod } from './quarterlyPlan'
 import { runQuarterlyReport } from './quarterlyReport'
 import QuarterlyReportView from './QuarterlyReportView'
@@ -31,7 +31,12 @@ import './ReportingWorkspace.css'
 const catalog: ReportCatalog = { ...(catalogData as unknown as ReportCatalog), reports: [...(catalogData as unknown as ReportCatalog).reports, SASP_MUSKIE_REPORT, GLENDALE_REPORT, ...DES_BOS_REPORTS] }
 const quarterlyReports = catalog.reports.filter(entry => quarterlyFamily(entry) && entry.id !== 'voca-quarterly-service-data-v26-0')
 const convertedDq = new Set(['des-sv-client-dq-v24-1', 'des-sv-client-services-dq-v24-1', 'des-sv-helpline-call-dq-v24-0', 'des-dv-client-dq-exhibit-f-v25-0', 'des-dv-client-services-dq-exhibit-f-v25-0', 'sage-client-dq-report-v25-0', 'sage-client-services-dq-report-v25-0', 'voca-client-demographics-dq-report-v25-0', 'voca-client-services-dq-report-v25-0', 'voca-quarterly-service-data-v26-0'])
-const otherReports = catalog.reports.filter(entry => !quarterlyFamily(entry) && !convertedDq.has(entry.id))
+const companionIds: Record<string, string[]> = {
+  'des-dv-monthly-report-exhibit-e-v26-0': ['des-dv-client-dq-exhibit-e-v25-0', 'des-dv-client-exits-dq-exhibit-e-v25-0', 'des-dv-bednight-dq-v26-0'],
+  'ovw-monthly-report-exhibit-j-v26-1': ['ovw-dq-report-v26-1'],
+}
+const monthlyChecks = new Set(Object.values(companionIds).flat())
+const otherReports = catalog.reports.filter(entry => !quarterlyFamily(entry) && !convertedDq.has(entry.id) && !monthlyChecks.has(entry.id))
 const familyDisplay: Record<QuarterlyFamily, { label: string; caption: string; title: string; description: string }> = {
   'des-dv': {
     label: 'DES DV · Exhibit F', caption: 'Domestic violence · All funders',
@@ -67,6 +72,8 @@ function defaults(): Record<string, unknown> {
 function download(content: string, name: string, type = 'text/csv;charset=utf-8') { const url = URL.createObjectURL(new Blob([content], { type })), link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
 export default function LegacyReportsPanel({ canView, canManage, recordAccess }: { canView: boolean; canManage: boolean; recordAccess?: (source: string) => ReportRecordAccess | undefined }) {
   const [selected, setSelected] = useState('')
+  const [companion, setCompanion] = useState<{ id: string; parentResult: LegacyReportResult; parentProgress: string; parentExpanded: boolean } | null>(null)
+  const activeId = companion?.id ?? selected
   const [recordTarget, setRecordTarget] = useState<{ source: string; id: string } | null>(null)
   const onOpenRecord = (source: string, id: string) => setRecordTarget({ source, id })
   const workspace = useRef<HTMLElement>(null)
@@ -79,7 +86,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
   const [progressPercent, setProgressPercent] = useState<number | undefined>(undefined)
   const [nativeOptions, setNativeOptions] = useState<NativeDesDvOptions>(() => structuredClone(DEFAULT_NATIVE_DES_DV_OPTIONS))
   const request = useRef<AbortController | null>(null), schemaRequest = useRef<AbortController | null>(null)
-  const report = useMemo(() => prepareQuarterlyReport(prepareNativeDesDvReport((catalog.reports.find((entry) => entry.id === selected) ?? quarterlyReports[0] ?? catalog.reports[0]))), [selected]), plan = useMemo(() => isSaspMuskieReport(report) ? planSaspMuskieReport() : isGlendaleReport(report) ? planGlendaleReport() : isDesBosReport(report) ? planDesBosReport(report) : planLegacyReport(report, catalog), [report])
+  const report = useMemo(() => prepareQuarterlyReport(prepareNativeDesDvReport((catalog.reports.find((entry) => entry.id === activeId) ?? quarterlyReports[0] ?? catalog.reports[0]))), [activeId]), plan = useMemo(() => isSaspMuskieReport(report) ? planSaspMuskieReport() : isGlendaleReport(report) ? planGlendaleReport() : isDesBosReport(report) ? planDesBosReport(report) : planLegacyReport(report, catalog), [report])
   const quarterly = quarterlyFamily(report)
   let selectedPeriod: QuarterlyPeriod | null = null, periodError = ''
   if (quarterly) { try { selectedPeriod = quarterlyPeriod(quarterly, parameters.Fiscal_Year, parameters.Quarter) } catch (failure) { periodError = String((failure as Error).message) } }
@@ -95,7 +102,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
   function choosePrograms(programs: string[]) { setParameters(current => ({ ...current, Program_Name: programs })); clear() }
   const selectionDisabled = busy || schemaBusy
   useEffect(() => () => { request.current?.abort(); schemaRequest.current?.abort(); printRequest.current++ }, [])
-  useEffect(() => { if (!canView) { request.current?.abort(); schemaRequest.current?.abort(); setResult(null); closePrintPreview() } }, [canView])
+  useEffect(() => { if (!canView) { request.current?.abort(); schemaRequest.current?.abort(); setResult(null); setCompanion(null); setRecordTarget(null); closePrintPreview() } }, [canView])
   useEffect(() => { if (!canManage) { schemaRequest.current?.abort(); setSchema(null); setMappings(structuredClone(DEFAULT_REPORT_MAPPINGS)); setNativeOptions(structuredClone(DEFAULT_NATIVE_DES_DV_OPTIONS)) } }, [canManage])
   function closePrintPreview() {
     printRequest.current++
@@ -119,7 +126,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
       if (token === printRequest.current) setPrintPreview(current => current && { ...current, error: 'Compass could not prepare the PDF. Close the preview and try again.' })
     }
   }
-  function clear() { closePrintPreview(); setResult(null); setError(''); setProgress(''); setProgressPercent(undefined) }
+  function clear() { closePrintPreview(); setCompanion(null); setResult(null); setError(''); setProgress(''); setProgressPercent(undefined) }
   function chooseReport(id: string) { const family = quarterlyFamily({ id }); setSelected(id); setParameters(current => ({ ...current, ...(family ? quarterlyDefaults(family) : defaults()) })); clear() }
   function changeField(field: string, value: string) { if (!canManage) return; setMappings((current) => ({ ...current, [mappingTable]: { ...current[mappingTable], fields: { ...current[mappingTable].fields, [field]: value } } })); clear() }
   async function inspectSchema() {
@@ -127,11 +134,27 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
     const controller = new AbortController(); schemaRequest.current = controller; setSchemaBusy(true); setSchema(null); setError('')
     try { const current = await readReportSchema(mappings[mappingTable].alias, controller.signal); controller.signal.throwIfAborted(); setSchema(current) } catch (failure) { if (!controller.signal.aborted) setError(String((failure as Error)?.message || failure)) } finally { if (schemaRequest.current === controller) { schemaRequest.current = null; setSchemaBusy(false) } }
   }
-  async function run() {
+  function openCompanion(check: LegacyReport) {
+    if (!canView || selectionDisabled || !result || companion || !companionIds[selected]?.includes(check.id)) return
+    closePrintPreview()
+    setCompanion({ id: check.id, parentResult: result, parentProgress: progress, parentExpanded: expandDetails })
+    setExpandDetails(false)
+    void run(prepareNativeDesDvReport(check))
+  }
+  function backToReport() {
+    if (!companion || selectionDisabled) return
+    closePrintPreview()
+    setResult(companion.parentResult)
+    setProgress(companion.parentProgress)
+    setExpandDetails(companion.parentExpanded)
+    setError('')
+    setCompanion(null)
+  }
+  async function run(target = report) {
     if (!canView || busy || schemaBusy) return
     if (quarterly && periodError) { setError(periodError); return }
     if (!quarterly && parameters.ReportPeriodStart && parameters.ReportPeriodEnd && String(parameters.ReportPeriodStart) > String(parameters.ReportPeriodEnd)) { setError('Report end must be on or after start.'); return }
-    for (const field of report.parameters) if (parameters[field.name] === '' || parameters[field.name] === undefined) { setError(`${field.prompt} is required.`); return }
+    for (const field of target.parameters) if (parameters[field.name] === '' || parameters[field.name] === undefined) { setError(`${field.prompt} is required.`); return }
     const startedAt = Date.now()
     const controller = new AbortController(); request.current = controller; setBusy(true); setError(''); setResult(null); setProgress('Preparing report'); setProgressPercent(undefined)
     const onProgress = (message: string, percent?: number) => { setProgress(message); if (percent !== undefined) setProgressPercent(value => Math.max(value ?? 0, Math.min(99, percent))) }
@@ -140,10 +163,10 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
         ? await runSaspMuskieReport(parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress)
         : glendale ? await runGlendaleReport(parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress)
         : desBos ? await runDesBosReport(report, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress)
-        : await runLegacyReport(report, catalog, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress, canManage ? nativeOptions : DEFAULT_NATIVE_DES_DV_OPTIONS)
+        : await runLegacyReport(target, catalog, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress, canManage ? nativeOptions : DEFAULT_NATIVE_DES_DV_OPTIONS)
       controller.signal.throwIfAborted(); setResult(current)
-      const ready = report.datasets.filter((dataset) => current.datasets[dataset.name] && !current.datasets[dataset.name].unavailable).length
-      setProgress(quarterly ? `Report ready in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds. Review data availability and calculation notes before submission.` : `Finished in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds. ${ready} available dataset(s), ${report.datasets.length - ready} unavailable. Review limitations before using the report.`)
+      const ready = target.datasets.filter((dataset) => current.datasets[dataset.name] && !current.datasets[dataset.name].unavailable).length
+      setProgress(quarterly ? `Report ready in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds. Review data availability and calculation notes before submission.` : `Finished in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds. ${ready} available dataset(s), ${target.datasets.length - ready} unavailable. Review limitations before using the report.`)
     } catch (failure) { if (controller.signal.aborted) setProgress('Cancelled; no partial report retained.'); else setError(String((failure as Error)?.message || failure)) } finally { if (request.current === controller) { request.current = null; setBusy(false) } }
   }
   if (!canView) {
@@ -169,13 +192,14 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
       </nav>
 
       {selected ? <div className="reporting-content">
+        {companion && <button type="button" className="secondary reporting-back" disabled={selectionDisabled} onClick={backToReport}>{`Back to ${catalog.reports.find(entry => entry.id === selected)?.title}`}</button>}
         <header className="reporting-heading">
           <h2>{family?.title ?? report.title}</h2>
           {family ? <p>{family.description}</p> : null}
         </header>
 
         <div className="reporting-filter-bar">
-          <fieldset disabled={selectionDisabled} className="reporting-parameters" aria-label="Report parameters">
+          <fieldset disabled={selectionDisabled || !!companion} className="reporting-parameters" aria-label="Report parameters">
             {report.parameters.map(field => quarterly === 'program-metrics' && field.name === 'Program_Name' ? (
               <div className="reporting-program-picker" key={field.name}>
                 <span id="reporting-program-label">Programs</span>
@@ -248,6 +272,14 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
         </div> : <p className="reporting-status" role="status">{progress}</p>}
         {error ? <p className="error" role="alert">{error}</p> : null}
 
+        {result && !companion && companionIds[selected] && (
+          <section className="reporting-companions" aria-label="Data quality checks">
+            <h3>Data quality checks</h3>
+            <div className="legacy-report-actions">{catalog.reports.filter(entry => companionIds[selected].includes(entry.id)).map(check => (
+              <button type="button" className="secondary" key={check.id} onClick={() => openCompanion(check)}>{check.title}</button>
+            ))}</div>
+          </section>
+        )}
         {result && quarterly && 'quarterly' in result ? (
           <QuarterlyReportView onPrint={previewReport} onOpenRecord={onOpenRecord} key={`${selected}-${result.generatedAt}`} result={result as QuarterlyReportResult} />
         ) : result ? (
@@ -305,15 +337,17 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
               <p className="hint">City of Glendale: Faith House Shelter, all funders. The July 1–June 30 reporting year uses DES first-count and DV Outreach transfer rules. Counts include each person and a separate household total with head-of-household demographics. Household results use an approved current-membership snapshot. HUD income and reimbursement amounts are not inferred. Each section has CSV and Word downloads.</p>
             ) : sasp ? (
               <p className="hint">SASP MUSKIE includes REACH Center enrollments with SASP-funded services. The report groups the original three sections and PDF-reference supplements under Monthly, then Annual, with separate CSV and Word downloads. Full datasets preserve selected-range totals for auditing. Calls count every qualifying Services record, regardless of meeting mode. All periods use the selected dates. Age uses the first qualifying service in each period. Original sections remain available when supplemental fields are missing. The completion checklist identifies manual items and unverified old-system equivalents.</p>
+            ) : isAnnualDemographics(report) ? (
+              <p className="hint">The agency fiscal year runs July 1 through June 30 and is named for its ending year. The report groups demographics by client, program and fiscal year. A client can appear in more than one program.</p>
+            ) : usesDesExhibitEDqCalendar(report) ? (
+              <p className="hint">Exhibit E uses the October–September DES reporting year. Outreach hours include qualifying in-period services for clients first served by DV Outreach under DES program precedence. Exits count enrollments with a recorded end date in the selected period, even when the client has another open enrollment.</p>
             ) : native ? (
               <>
                 <p className="hint">Native DES DV uses the existing Dataverse connection.</p>
                 <p className="legacy-report-unavailable">Agency fiscal and quarter labels remain blank. Sections that depend on deferred reference tables are unavailable.</p>
               </>
-            ) : isAnnualDemographics(report) ? (
-              <p className="hint">The agency fiscal year runs July 1 through June 30 and is named for its ending year. The report groups demographics by client, program and fiscal year. A client can appear in more than one program.</p>
-            ) : usesDesExhibitEDqCalendar(report) ? (
-              <p className="hint">Exhibit E uses the October–September DES reporting year. Client DQ selects by month served. Client Exits DQ selects by the service end date returned by the original DES calculation. When the selected period includes today, an open shelter enrollment can appear because that calculation uses today for a missing end date.</p>
+            ) : report.id === 'des-dv-bednight-dq-v26-0' ? (
+              <p className="hint">Review bed stays for the selected DES DV monthly reporting period.</p>
             ) : ovwCalendar ? (
               <p className="hint">The OVW reporting year runs October 1–September 30 and takes the year of its end date. Q1 is October–December, Q2 is January–March, Q3 is April–June, and Q4 is July–September. The app generates monthly date references, including earlier service months needed for yearly counting. Budget and capacity figures require source data.</p>
             ) : (
@@ -350,7 +384,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
                     </span>
                   </label>
                   <p className="hint">People Served always shows TANF Adult, TANF Child, non-TANF Adult, and non-TANF Child, including zero counts.</p>
-                  <p className="hint">MCBA hours include all DV Outreach services in the selected period, regardless of service category. Missing or invalid minutes are flagged.</p>
+                  <p className="hint">MCBA hours include in-period DV Outreach services for clients first served by DV Outreach under DES program precedence. Missing or invalid minutes are flagged.</p>
                 </fieldset>
                 <button type="button" className="secondary" disabled={selectionDisabled} onClick={() => download(JSON.stringify({ version: 1, report: report.id, nativeOptions, mappings }, null, 2), 'des-dv-native-report-setup.json', 'application/json')}>
                   Download Native Report Setup

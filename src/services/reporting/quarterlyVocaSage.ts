@@ -5,7 +5,24 @@ import type { ReportRow } from './reportTypes'
 
 const TOTAL = 'Agency total'
 const UNKNOWN = 'Unknown / Not Reported'
-const WAITING_FOR_SAGE_HOURS = 'Awaiting Hanna service lists'
+const sageClasses = ['Case management', 'Advocacy', 'Needs review'] as const
+type SageClass = typeof sageClasses[number]
+// Remaining identified subcategories without a keyword use Hanna's advocacy fallback.
+// Adult/Child and Initial/Review are meaningful only under Assessment and FOCUS.
+const sageAdvocacyRemainder = new Set(['pet transportation', 'hotel voucher', 'crisis intervention', 'individual counseling', 'indivdual counseling', 'group registration', 'dv education', 'online learning resources'])
+function sageHourClass(row: ReportRow): SageClass {
+  const category = text(row, 'ServiceCategory'), service = text(row, 'Service').toLowerCase()
+  if (/\b(?:intakes?|discharges?|assessments?|focus)\b/i.test(category + ' ' + service)) return 'Case management'
+  if (/\bprotective[ -]+orders?[ -]+assistance\b/.test(service)) return 'Case management'
+  const generalSupport = /\bgeneral[ -]+support\b/.test(service)
+  const caseTerm = /\b(?:navigation|referrals?|development|care|child[ -]?care|relocation|coordination|preparation|interpretation|goal[ -]+setting|literacy|planning|coaching)\b/.test(service)
+    || service === 'tech safety panning' || (!generalSupport && /\bsupport\b/.test(service))
+  const advocacyTerm = generalSupport || /\b(?:assistance|advocacy|adovcacy|program information only)\b/.test(service)
+  if (caseTerm && advocacyTerm) return 'Needs review'
+  if (caseTerm) return 'Case management'
+  if (advocacyTerm || sageAdvocacyRemainder.has(service)) return 'Advocacy'
+  return 'Needs review'
+}
 const SHELTERS = new Set(['Autumn House', 'CAAFA Shelter', 'Faith House', 'Faith House Transitional'])
 const VOCA_PROGRAMS = ['Autumn House', 'CAAFA Shelter', 'DV Outreach', 'DVSTOP', 'Faith House', 'REACH Center']
 const SAGE_PROGRAMS = ['DV Shelter', 'DV Outreach', 'DVSTOP', 'REACH Center']
@@ -308,14 +325,18 @@ function sageServices(input: QuarterlyInput, result: QuarterlyCalculation, scope
   const minuteIssue = unavailable(input, 'Services.Minutes')
   const safety: ReportRow[] = [], counseling: ReportRow[] = [], categories: ReportRow[] = []
   const safetyAudit: ReportRow[] = [], counselingAudit: ReportRow[] = [], categoryAudit: ReportRow[] = []
+  const namedHours: ReportRow[] = [], namedAudit: ReportRow[] = []
+  const classificationIssue = serviceIssue || categoryIssue
   let typeConflicts = 0
   for (const scope of scopes) {
     const safetyRow = { Program: scope.name, Adult: 0, Child: 0, Unknown: 0 }
     const counselingRow = { Program: scope.name, Recipients: 0 }
     const categoryGroups = new Map<string, ServiceGroup>()
+    const namedGroups = new Map(sageClasses.map(label => [label, { category: 'SAGE service hours', label, services: [] as Service[] }]))
     const safetyClients = new Map<string, Service[]>(), counselingClients = new Set<string>()
     for (const service of scope.services) {
       const label = normalized(text(service.row, 'Service')), client = service.enrollment.client
+      if (!classificationIssue) namedGroups.get(sageHourClass(service.row))!.services.push(service)
       if (!safetyIssue && SAFETY_SERVICES.has(label)) {
         const records = safetyClients.get(client) ?? []
         records.push(service)
@@ -348,6 +369,7 @@ function sageServices(input: QuarterlyInput, result: QuarterlyCalculation, scope
         Service: text(service.row, 'Service'),
       }))
     }
+    if (!classificationIssue) namedHours.push(...tallyServices(input, scope, [...namedGroups.values()], minuteIssue, namedAudit, 'SAGE service hours'))
     safety.push(safetyRow)
     counselingRow.Recipients = counselingClients.size
     counseling.push(counselingRow)
@@ -363,14 +385,21 @@ function sageServices(input: QuarterlyInput, result: QuarterlyCalculation, scope
     'Individual counseling service records with a single contribution per reporting program and client.', counselingAudit, serviceIssue)
   addDownload(result, 'sage-service-category-time', 'Service-category time records',
     'VOCA-funded service records and recorded minutes by current category. Use All service categories for total time.', categoryAudit, categoryIssue)
+  const namedDownload = addDownload(result, 'sage-classified-service-hours', 'Case management, advocacy and review records',
+    'Each VOCA-funded service contributes to one classification within each reporting scope. Use Agency total for the unduplicated service list.', namedAudit, classificationIssue)
   result.metrics.push(
     { label: 'Adults receiving safety planning', value: safetyIssue ? null : Number(safety[0].Adult), detail: safetyIssue || 'Physical or emotional safety-planning services.', download: safetyDownload },
     { label: 'Children receiving safety planning', value: safetyIssue ? null : Number(safety[0].Child), detail: safetyIssue || 'Physical or emotional safety-planning services.', download: safetyDownload },
     { label: 'Individual counseling recipients', value: serviceIssue ? null : Number(counseling[0].Recipients), detail: serviceIssue || 'Distinct clients receiving individual counseling.', download: counselingDownload },
-    // deferred(SAGE named hours, calculate with the confirmed service lists)
-    { label: 'Case management hours', value: null, detail: WAITING_FOR_SAGE_HOURS },
-    { label: 'Advocacy hours', value: null, detail: WAITING_FOR_SAGE_HOURS },
   )
+  const agencyHours = namedHours.filter(row => row.Program === TOTAL)
+  for (const group of sageClasses.slice(0, 2)) {
+    const row = agencyHours.find(r => r.Classification === group)
+    result.metrics.push({ label: group + ' hours', value: row?.Hours == null ? null : Number(row.Hours),
+      detail: classificationIssue || minuteIssue || 'Recorded minutes from classified VOCA-funded services, divided by 60.', download: namedDownload })
+  }
+  const reviewCount = Number(agencyHours.find(row => row.Classification === 'Needs review')?.Occurrences || 0)
+  if (reviewCount) result.warnings.push(`${reviewCount} VOCA-funded service record(s) have competing, missing or unmapped SAGE service labels. Review their recorded hours separately.`)
   if (Number(safety[0].Unknown)) result.warnings.push(`${safety[0].Unknown} safety-planning client(s) have unknown enrollment Client Type.`)
   if (typeConflicts) result.warnings.push(`${typeConflicts} safety-planning client(s) had conflicting Client Types. The earliest qualifying service with a known type determined the agency count.`)
   if (minuteIssue) result.warnings.push(minuteIssue)
@@ -381,7 +410,8 @@ function sageServices(input: QuarterlyInput, result: QuarterlyCalculation, scope
   addSection(result, 'sage-counseling', 'Individual counseling recipients', 'services',
     [programColumn, numberColumn('Recipients', 'Distinct recipients')], counseling, undefined, serviceIssue)
   addSection(result, 'sage-named-hours', 'Case management and advocacy hours', 'services',
-    [numberColumn('Hours', 'Hours')], [], undefined, WAITING_FOR_SAGE_HOURS)
+    [programColumn, { key: 'Classification', label: 'Classification' }, ...hoursColumns], namedHours,
+    'Each service contributes once per reporting scope. Needs review holds ambiguous or unrecognized labels. Recorded hours use only valid minutes.', classificationIssue)
   addSection(result, 'sage-service-category-hours', 'Recorded hours by service category', 'services',
     [programColumn, { key: 'Category', label: 'Service category' }, ...hoursColumns], categories,
     'Current service categories for review. Recorded time includes rows with valid minutes.', categoryIssue)
@@ -620,7 +650,8 @@ export function calculateQuarterlyVocaSage(input: QuarterlyInput): QuarterlyCalc
     result.rules.push(
       'DV Shelter includes CAAFA Shelter and Faith House. It also includes non-transitional Autumn House.',
       'Safety planning uses the physical and emotional safety-planning service choices. Counseling uses the individual counseling service choice.',
-      'Case management and advocacy hours require Hanna’s named service lists.',
+      'Intake, discharge, assessment and FOCUS are case management. Other case-management subcategories include navigation, referral, development, support except general support, care, relocation, coordination, childcare, preparation, interpretation, goal setting, literacy, planning, coaching and protective order assistance.',
+      'Advocacy includes other assistance, general support, advocacy, program information only and remaining identified services. Conflicting or unidentified subcategories are available under Needs review.',
     )
     sageServices(input, result, scopes, issue)
   } else {

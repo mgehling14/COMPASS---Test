@@ -1,10 +1,11 @@
 import { isAnnualDemographics } from './annualDemographics'
 
 import type { LegacyReport, ReportCatalog, ReportView } from './reportTypes'
-import { isNativeDesDvReport, planNativeDesDvReport } from './nativeDesDvPlan'
+import { EXHIBIT_E_CLIENT_DQ_ID, EXHIBIT_E_HOUR_REQUIREMENTS, EXHIBIT_E_EXITS_DQ_ID, EXHIBIT_E_EXIT_REQUIREMENTS, isNativeDesDvReport, planNativeDesDvReport } from './nativeDesDvPlan'
 import { usesDesExhibitEDqCalendar, usesOvwFiscalCalendar } from './ovwFiscalCalendar'
 export type ReportPlan = { datasets: Record<string, { tables: string[]; unavailable: string }>; required: Record<string, string[]> }
 export function planLegacyReport(report: LegacyReport, catalog: ReportCatalog): ReportPlan {
+  if (report.id === EXHIBIT_E_EXITS_DQ_ID) return { required: EXHIBIT_E_EXIT_REQUIREMENTS, datasets: { DES_DV_monthly_02_data: { tables: Object.keys(EXHIBIT_E_EXIT_REQUIREMENTS), unavailable: '' } } }
   if (isNativeDesDvReport(report)) return planNativeDesDvReport(report)
   const views = new Map(catalog.views.map((view) => [view.name, view])), result: ReportPlan = { datasets: {}, required: {} }
   for (const dataset of report.datasets) {
@@ -19,6 +20,11 @@ export function planLegacyReport(report: LegacyReport, catalog: ReportCatalog): 
       if (!view) { problem = `Missing legacy view ${dependency}.`; return }
       visited.add(dependency); addFields(view.requirements)
       for (const child of view.dependencies) visit(child, [...trail, dependency])
+    }
+    if (report.id === EXHIBIT_E_CLIENT_DQ_ID && dataset.name === 'DES_DV_monthly_02_MCBAHours') {
+      result.datasets[dataset.name] = { tables: Object.keys(EXHIBIT_E_HOUR_REQUIREMENTS), unavailable: '' }
+      for (const [table, fields] of Object.entries(EXHIBIT_E_HOUR_REQUIREMENTS)) result.required[table] = [...new Set([...(result.required[table] || []), ...fields])]
+      continue
     }
     addFields(dataset.requirements)
     for (const dependency of dataset.dependencies) visit(dependency, [])

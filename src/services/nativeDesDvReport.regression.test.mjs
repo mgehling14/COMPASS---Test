@@ -355,6 +355,21 @@ test('all-category MCBA hours still respect report dates and program links, inde
   assert.equal(rows(result, 'DES_DV_monthly_02_MCBAHours')[0].MCBA_Hours_Served, 1.25)
 })
 
+test('period hours follow first DES program by October fiscal year, preserving outreach-first after transfer', async () => {
+  const f = fixture()
+  for (const [client, shelterDate] of [['shelter-first', '2026-09-01'], ['same-day', '2026-09-05'], ['outreach-first', '2026-09-10']]) {
+    const person = f.client(client)
+    f.enrollment('shelter-' + client, person, { Program: 'Faith House', ServiceStartDate: shelterDate, ServiceEndDate: '2026-09-28' })
+    const outreach = f.enrollment('outreach-' + client, person, { Program: 'DV Outreach', ServiceStartDate: '2026-08-01' })
+    f.service('early-' + client, outreach, { DateofService: '2026-09-05', InHours: 9 })
+    f.service('late-' + client, outreach, { DateofService: '2026-09-30', InHours: 1 })
+    f.service('new-year-' + client, outreach, { DateofService: '2026-10-01', InHours: 2 })
+  }
+  const result = await f.run('2026-09-30', '2026-10-01')
+  const hours = rows(result, 'DES_DV_monthly_02_MCBAHours')
+  assert.deepEqual(Object.fromEntries(hours.map(r => [r.Client_ProfileID, r.MCBA_Hours_Served])), { 'shelter-first': 2, 'same-day': 2, 'outreach-first': 3 })
+})
+
 test('schema/read failures mark affected sections unavailable, not zero; unrelated exits and bed sections still run', async () => {
   const f = fixture(), cp = f.client('a'), pe = f.enrollment('pe', cp, { ServiceEndDate: '2026-09-20' }); f.bed('bed', pe)
   f.snapshot.unavailable.Services = 'Service metadata is unavailable.'
@@ -488,6 +503,6 @@ test('native configuration, filters and exports remain IT Admin-only, with no ne
   assert.match(panel, /Native DES DV Counting Setup/)
   assert.match(panel, /Download Native Report Setup/)
   assert.doesNotMatch(panel, /mcbaCategories|nativeCategoryChoices|Service categories counted toward MCBA hours/)
-  assert.match(panel, /MCBA hours include all DV Outreach services/)
+  assert.match(panel, /MCBA hours include in-period DV Outreach services for clients first served by DV Outreach/)
   assert.doesNotMatch(source, /new Worker|WebAssembly\.|\bfetch\(|\beval\(|new Function\(|executeAsync|CreateRecord|UpdateRecord/)
 })

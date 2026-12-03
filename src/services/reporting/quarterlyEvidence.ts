@@ -69,6 +69,11 @@ export function sectionEvidence(report: Report, section: QuarterlySection, row: 
       break
     case 'sage-safety-planning': dataset = 'sage-safety-planning-services'; match = r => r.ClientType === key; break
     case 'sage-counseling': dataset = 'sage-individual-counseling-services'; break
+    case 'sage-named-hours':
+      dataset = 'sage-classified-service-hours'
+      match = r => r.Classification === row.Classification && (key !== 'MissingMinutes' || r.Minutes == null)
+      field = key === 'Recipients' ? 'RecipientContribution' : key === 'Minutes' || key === 'Hours' ? key : field
+      break
     case 'sage-service-category-hours':
     case 'voca-direct-services':
     case 'voca-funded-service-hours':
@@ -105,6 +110,11 @@ export function metricEvidence(report: Report, metric: QuarterlyMetric) {
   switch (metric.label) {
     case 'Clients receiving services this quarter': field = 'ReportClientContribution'; break
     case 'Service hours': field = 'Hours'; break
+    case 'Case management hours':
+    case 'Advocacy hours':
+      field = 'Hours'
+      match = r => r.Classification + ' hours' === metric.label
+      break
     case 'Event attendance': field = 'AttendanceContribution'; break
     case 'Outreach materials distributed': field = 'MaterialsContribution'; break
     case 'New recipients': match = r => r.ClientStatus === 'New'; break

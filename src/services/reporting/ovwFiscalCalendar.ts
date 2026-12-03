@@ -20,28 +20,22 @@ function date(value: unknown): string {
 // The original DQ queries rank and aggregate by client across their full
 // history. Narrow the starting profile table to potential result clients only;
 // every earlier enrollment and service for those clients remains in the query.
-export function desExhibitEDqClients(report: LegacyReport, tables: Record<string, ReportRow[]>, parameters: Record<string, unknown>, asOf: string): ReportRow[] {
+export function desExhibitEDqClients(tables: Record<string, ReportRow[]>, parameters: Record<string, unknown>): ReportRow[] {
   const start = date(parameters.ReportPeriodStart), end = date(parameters.ReportPeriodEnd)
   const clients = tables.Client_Profile || []
   if (!start || !end || start > end) return clients
   const inPeriod = (day: string) => day >= start && day <= end
   const monthStart = (value: unknown) => date(value).slice(0, 7) + '-01'
   const enrollmentIds = new Set<unknown>()
-  if (report.id === 'des-dv-client-exits-dq-exhibit-e-v25-0') {
-    for (const row of tables.ProgramEnrollment || []) {
-      if (inPeriod(date(row.ServiceEndDate) || asOf)) enrollmentIds.add(row.RecordID)
-    }
-  } else {
-    // A first served month can only be a source start/service month or
-    // October of a carryover year. Keep all profiles when October is selected.
-    const october = start.slice(0, 4) + '-10-01'
-    if (inPeriod(october) || inPeriod((Number(start.slice(0, 4)) + 1) + '-10-01')) return clients
-    for (const row of tables.ProgramEnrollment || []) {
-      if (inPeriod(monthStart(row.ServiceStartDate))) enrollmentIds.add(row.RecordID)
-    }
-    const serviceIds = new Set((tables.Services || []).filter(row => inPeriod(monthStart(row.DateofService))).map(row => row.RecordID))
-    for (const link of tables.Links || []) if (serviceIds.has(link.LinkFromId)) enrollmentIds.add(link.LinkToId)
+  // A first served month can only be a source start/service month or
+  // October of a carryover year. Keep all profiles when October is selected.
+  const october = start.slice(0, 4) + '-10-01'
+  if (inPeriod(october) || inPeriod((Number(start.slice(0, 4)) + 1) + '-10-01')) return clients
+  for (const row of tables.ProgramEnrollment || []) {
+    if (inPeriod(monthStart(row.ServiceStartDate))) enrollmentIds.add(row.RecordID)
   }
+  const serviceIds = new Set((tables.Services || []).filter(row => inPeriod(monthStart(row.DateofService))).map(row => row.RecordID))
+  for (const link of tables.Links || []) if (serviceIds.has(link.LinkFromId)) enrollmentIds.add(link.LinkToId)
   const clientIds = new Set((tables.documents || []).filter(row => enrollmentIds.has(row.RecordId)).map(row => row.ParentId))
   return clients.filter(row => clientIds.has(row.document_id))
 }

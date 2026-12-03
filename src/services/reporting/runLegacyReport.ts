@@ -1,8 +1,8 @@
 import compiledPlans from './nativeReportQueries.json'
 import { NativeReportEvaluator, type QueryNode } from './nativeReportEvaluator'
 import { annualDemographicScope, annualServiceProgram, isAnnualDemographics, redundantAnnualServiceYears } from './annualDemographics'
-import { isNativeDesDvReport, type NativeDesDvOptions } from './nativeDesDvPlan'
-import { runNativeDesDvReport } from './nativeDesDvReport'
+import { EXHIBIT_E_EXITS_DQ_ID, isNativeDesDvReport, type NativeDesDvOptions } from './nativeDesDvPlan'
+import { calculateNativeDesDvReport, runNativeDesDvReport } from './nativeDesDvReport'
 import { currentReportDate, reportDate, reportDay } from '../desDvReport'
 import { applyReportFilters, evaluateRdl, rowValue } from './rdlExpressions'
 import { loadReportSnapshot, type ReportDateScope } from './reportDataverse'
@@ -17,7 +17,7 @@ export function bindReportParameters(sql: string, parameters: Record<string, unk
 }
 export async function runLegacyReport(report: LegacyReport, catalog: ReportCatalog, parameters: Record<string, unknown>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string) => void, nativeOptions?: NativeDesDvOptions): Promise<LegacyReportResult> {
   signal.throwIfAborted()
-  if (isNativeDesDvReport(report)) return runNativeDesDvReport(report, parameters, mappings, signal, progress, nativeOptions)
+  if (isNativeDesDvReport(report) || report.id === EXHIBIT_E_EXITS_DQ_ID) return runNativeDesDvReport(report, parameters, mappings, signal, progress, nativeOptions)
   const asOf = currentReportDate()
   const plan = planLegacyReport(report, catalog)
   const output: LegacyReportResult = { datasets: {}, warnings: [], generatedAt: new Date().toISOString(), displayIds: {} }
@@ -56,10 +56,14 @@ export async function runLegacyReport(report: LegacyReport, catalog: ReportCatal
     snapshot.warnings.push('OVW uses a generated October 1–September 30 fiscal calendar (fiscal year named by its ending year). Q1: Oct–Dec; Q2: Jan–Mar; Q3: Apr–Jun; Q4: Jul–Sep. Earlier source service months are included for the original first-service/yearly counting rules. No calendar records are written to Dataverse. Other agency calendars and budget/capacity data remain deferred.')
   }
   if (usesDesExhibitEDqCalendar(report)) {
-    snapshot.tables.Client_Profile = desExhibitEDqClients(report, snapshot.tables, parameters, asOf)
+    const native = await calculateNativeDesDvReport(snapshot, report, String(parameters.ReportPeriodStart), String(parameters.ReportPeriodEnd), signal, progress, nativeOptions, asOf)
+    output.datasets.DES_DV_monthly_02_MCBAHours = native.datasets.DES_DV_monthly_02_MCBAHours
+    output.expandCalculationRows = native.expandCalculationRows
+    snapshot.warnings.push(...native.warnings.filter(message => /MCBA hours include|Missing.invalid service minutes/.test(message)))
+    snapshot.tables.Client_Profile = desExhibitEDqClients(snapshot.tables, parameters)
     snapshot.tables.Ref_Dates = buildOvwFiscalCalendar(parameters, snapshot.tables.Services || [], { rows: snapshot.tables.ProgramEnrollment || [], asOf })
     delete snapshot.unavailable.Ref_Dates
-    snapshot.warnings.push('Exhibit E data quality uses the original Apricot report queries and the October 1 State calendar for yearly grouping. Client DQ selects Month Served. Client Exits DQ selects the source view’s end date; the source uses today as the end date for an open shelter enrollment and takes exit and destination flags across the client’s history. For a range that includes today, verify the actual program enrollment before counting a discharge.')
+    snapshot.warnings.push('Exhibit E client data quality groups first-served rows by the October reporting year and the selected Month Served.')
   }
   if (isAnnualDemographics(report)) {
     delete snapshot.unavailable.Ref_Dates

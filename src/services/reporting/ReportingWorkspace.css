@@ -387,3 +387,9 @@
 .report-record-dialog::backdrop { background: rgb(20 41 29 / 42%); }
 .report-record-dialog > header { position: sticky; top: -1em; z-index: 1; display: flex; gap: 1em; justify-content: space-between; align-items: center; padding: .5em 0; background: var(--bg-panel); }
 .report-value-link, .report-record-dialog .link-button { padding: 0; border: 0; background: none; color: var(--accent-strong); font: inherit; text-decoration: underline; text-underline-offset: .17em; cursor: pointer; }
+
+
+.reporting-workspace .reporting-companions { margin-block: 0.75rem; }
+.reporting-workspace .reporting-companions h3 { margin: 0 0 0.4rem; }
+.reporting-workspace .reporting-back { justify-self: start; }
+@media print { .reporting-workspace :is(.reporting-companions, .reporting-back) { display: none; } }

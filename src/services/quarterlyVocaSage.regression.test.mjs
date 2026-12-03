@@ -245,7 +245,7 @@ test('VOCA compensation information is an explicit choice independent of qualifi
   assert.equal(evidence.find((item) => item.SourceID === a).Metric, 'Victim qualified for compensation')
 })
 
-test('SAGE counts actual safety and counseling service records with exact labels and leaves named hours pending', () => {
+test('SAGE counts actual safety and counseling service records and classifies their recorded time', () => {
   const data = fixture()
   const adult = data.client({ dob: '2016-10-01' })
   const faith = data.enrollment(adult, { Program: 'Faith House', ProjectType: 'Transitional Housing' })
@@ -268,9 +268,9 @@ test('SAGE counts actual safety and counseling service records with exact labels
   assert.equal(row(report, 'sage-safety-planning', 'DV Shelter').Adult, 1)
   assert.equal(row(report, 'sage-safety-planning', 'REACH Center').Child, 1)
   assert.equal(metric(report, 'Individual counseling recipients').value, 1)
-  assert.equal(metric(report, 'Case management hours').value, null)
-  assert.equal(metric(report, 'Advocacy hours').value, null)
-  assert.match(section(report, 'sage-named-hours').unavailable, /Awaiting Hanna service lists/)
+  assert.equal(metric(report, 'Case management hours').value, 2.5)
+  assert.equal(metric(report, 'Advocacy hours').value, 40 / 60)
+  assert.equal(section(report, 'sage-named-hours').unavailable, undefined)
   const observed = download(report, 'sage-safety-planning-services')
   assert.ok(observed.some((item) => item.SourceID === physical && item.Contribution === 1))
   assert.ok(observed.some((item) => item.SourceID === emotional && item.Contribution === 0))
@@ -313,4 +313,37 @@ test('optional dependencies preserve funded cohorts and distinguish unavailable 
   assert.equal(section(incomplete.run(), 'voca-cohort').unavailable, 'Read denied')
   assert.deepEqual(download(incomplete.run(), 'voca-receiving-clients'), [])
   assert.equal(metric(fixture().run(), 'Receiving services').value, 0)
+})
+
+test('SAGE service hour rules reconcile once per service and expose ambiguous labels and missing minutes', () => {
+  const data = fixture(), person = data.client(), enrollment = data.enrollment(person)
+  const add = (category, service, minutes, extra = {}) => data.service(enrollment, { ServiceCategory: category, Service: service, Minutes: minutes, ...extra })
+  for (const [category, service] of [['Assessment', 'Adult'], ['FOCUS Meeting', 'Review'], ['Safety', 'Initial assessment'], ['Intake & Discharge', 'General Support'],
+    ['Legal', 'Protective Order Assistance'], ['Basic', 'Child Care'], ['Safety', 'Planning'], ['Housing', 'Referrals'], ['Family Support', 'Parenting Support']]) add(category, service, 10)
+  for (const service of ['General Support (all general, non-goal interactions)', 'Medical Forensic Exam Advocacy/Accompaniment', 'Food Assistance', 'Program Information Only', 'Hotel Voucher']) add('Family Support', service, 24)
+  add('Case Management', 'General Support', null)
+  add('Resource Navigation', 'Self-Advocacy Development', 60)
+  add('Other', 'Other', 15)
+  add('Other', '', null)
+  add('Other', 'not a known service', 15)
+  add('Assessment', 'Adult', 200, { Funder: 'Other' })
+  add('Assessment', 'Adult', 200, { DateofService: '2026-09-30' })
+  const report = data.run('sage'), detail = section(report, 'sage-named-hours'), records = download(report, 'sage-classified-service-hours')
+  const expected = [['Case management', 9, 90, 0], ['Advocacy', 6, 120, 1], ['Needs review', 4, 90, 1]]
+  for (const [label, count, minutes, missing] of expected) {
+    const row = detail.rows.find(r => r.Program === TOTAL && r.Classification === label)
+    assert.deepEqual([row.Occurrences, row.Minutes, row.Hours, row.MissingMinutes, row.Recipients], [count, minutes, minutes/60, missing, 1])
+    const { sectionEvidence, metricEvidence } = load(new URL('./reporting/quarterlyEvidence.ts', import.meta.url))
+    for (const key of ['Occurrences', 'Hours', 'MissingMinutes', 'Recipients']) {
+      const evidence = sectionEvidence(report, detail, row, key)
+      assert.equal(contributed(evidence.rows), row[key])
+    }
+    if (label !== 'Needs review') assert.equal(contributed(metricEvidence(report, metric(report, label + ' hours')).rows), row.Hours)
+  }
+  assert.equal(new Set(records.map(s => s.SourceID)).size, records.length)
+  assert.match(report.warnings.join(' '), /4 VOCA-funded service record/)
+  data.snapshot.unavailableFields['Services.Service'] = 'Service label unavailable'
+  const unavailable = data.run('sage')
+  assert.match(section(unavailable, 'sage-named-hours').unavailable, /Service label unavailable/)
+  assert.equal(metric(unavailable, 'Advocacy hours').value, null)
 })

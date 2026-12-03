@@ -21,12 +21,11 @@ function loader(dependencies = {}) {
     catch { source = readFileSync(new URL('./reporting/' + name + '.tsx', import.meta.url), 'utf8') }
     const module = { exports: {} }; cache.set(name, module.exports)
     vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, {
-      module, exports: module.exports, Date, Map, Set, WeakMap, Intl, AbortController, setTimeout,
+      module, exports: module.exports, Date, Map, Set, WeakMap, Intl, AbortController, setTimeout, structuredClone,
       require(key) {
         if (key === 'react') return React
         if (key === 'react/jsx-runtime') return JSX
         if (key === '../desDvReport') return { ...load('../desDvReport'), currentReportDate: () => '2026-10-20' }
-        if (key === './nativeDesDvReport') return { runNativeDesDvReport() { throw Error('Not a DES report') } }
         if (key.startsWith('./')) return load(key.slice(2))
         throw Error('Unexpected dependency ' + key)
       },
@@ -168,15 +167,21 @@ test('ACJC age evidence identifies both services tied at the latest date', async
   assert.ok(contributing.every(row => row.DateOfService === age.MaxDateOfService))
 })
 
-test('Exhibit E DQ uses authored first-served rows, status aggregation, same-date hours and original exit dates', async () => {
+test('Exhibit E DQ uses authored first-served rows, status aggregation, period hours and actual enrollment exits', async () => {
   const snapshot = fixture()
   for (const table of Object.keys(snapshot.tables)) snapshot.tables[table] = []
   function addEnrollment(person, pe, program, from, to, extra = {}) {
     if (!snapshot.tables.Client_Profile.some(r => r.document_id === person)) snapshot.tables.Client_Profile.push({ document_id: person, last_name: 'Test', first_name: 'Sample' })
-    snapshot.tables.ProgramEnrollment.push({ RecordID: pe, Program: program, ProgramType: 'Residential', ProjectType: 'Emergency Shelter', ClientType: 'Adult', TANFEligible: 'Yes', ServiceStartDate: from, ServiceEndDate: to, ...extra })
+    snapshot.tables.ProgramEnrollment.push({ RecordID: pe, Program: program, ProgramType: 'Residential', ProjectType: 'Emergency Shelter', ClientType: 'Adult', TANFEligible: 'Yes', EnrollmentStatus: 'Enrolled', ServiceStartDate: from, ServiceEndDate: to, ...extra })
     snapshot.tables.documents.push({ RecordId: pe, ParentId: person })
   }
-  addEnrollment('carry', 'pe-1', 'CAAFA Shelter', '2024-12-01', '2026-09-07')
+  const firstExit = '00000000-0000-4000-9000-000000000001', secondExit = '00000000-0000-4000-9000-000000000002'
+  snapshot.recordSources = { [firstExit]: 'ProgramEnrollment', [secondExit]: 'ProgramEnrollment' }
+  snapshot.displayIds = { [firstExit]: 'PE-000001', [secondExit]: 'PE-000002' }
+  addEnrollment('carry', firstExit, 'CAAFA Shelter', '2024-12-01', '2026-09-07', { ExitDestination: 'Rental housing', DischargeStatus: 'Completed', SafeLoc: 'Yes' })
+  addEnrollment('carry', secondExit, 'CAAFA Shelter', '2025-01-01', '2026-09-01', { ExitDestination: 'Emergency shelter', DischargeStatus: 'Transferred', SafeLoc: 'No' })
+  addEnrollment('carry', 'open-concurrent', 'CAAFA Outreach', '2026-07-01', null)
+
   addEnrollment('new', 'pe-2', 'Faith House', '2026-09-04', null)
   addEnrollment('new', 'pe-3', 'Faith House', '2024-02-01', '2024-02-02', { EnrollmentStatus: 'Turnaway', ReasonTurnedAway: 'At capacity', SafeLoc: 'Yes' })
   addEnrollment('outreach', 'pe-4', 'CAAFA Outreach', '2025-01-01', null)
@@ -186,24 +191,48 @@ test('Exhibit E DQ uses authored first-served rows, status aggregation, same-dat
   }
   const runtime = loader({ reportDataverse: { loadReportSnapshot: async () => structuredClone(snapshot) } })
   const execute = async (id, dates = params) => {
-    const report = catalog.reports.find(r => r.id === id)
+    const report = runtime('nativeDesDvPlan').prepareNativeDesDvReport(catalog.reports.find(r => r.id === id))
     const result = await runtime('runLegacyReport').runLegacyReport(report, catalog, dates, {}, new AbortController().signal, () => {})
     assert.ok(report.datasets.every(d => Array.isArray(result.datasets[d.name].rows)))
     const html = renderToStaticMarkup(React.createElement(load('LegacyReportView').default, { report, parameters: dates, result, expandDetails: true }))
     assert.doesNotMatch(html, /No zero totals|Report expression needs review|unavailable, not a zero/)
+    if (id.includes('client-exits') && dates === params) {
+      for (const printAllPages of [false, true]) {
+        const rendered = renderToStaticMarkup(React.createElement(load('LegacyReportView').default, { report, parameters: dates, result, printAllPages, onOpenRecord() {} }))
+        for (const value of ['09/07/2026', '09/01/2026', 'Rental housing', 'Completed', 'Emergency shelter', 'Transferred', 'Distinct clients exited: 1']) assert.ok(rendered.includes(value), value)
+        for (const id of ['PE-000001', 'PE-000002']) assert.ok(rendered.includes('class="impact-roster-record-link">' + id + '</button>'))
+      }
+    }
     return result.datasets
   }
   const client = 'des-dv-client-dq-exhibit-e-v25-0', exit = 'des-dv-client-exits-dq-exhibit-e-v25-0'
   const served = await execute(client), servedRows = served.DES_DV_monthly_02_data.rows
   assert.deepEqual(Array.from(servedRows, r => r.Client_RecordID).sort(), ['new', 'outreach'])
   assert.equal(servedRows.find(r => r.Client_RecordID === 'new').Turnaway_Status, '1-No Room', 'authored view aggregates status across client history')
-  assert.equal(served.DES_DV_monthly_02_MCBAHours.rows[0].MCBA_Hours_Served, 3, 'only actual hours joined on the first service day')
+  assert.equal(served.DES_DV_monthly_02_MCBAHours.rows[0].MCBA_Hours_Served, 11, 'all eligible service hours in the selected period')
   const exited = (await execute(exit)).DES_DV_monthly_02_data.rows
   assert.deepEqual([...new Set(exited.map(r => r.Client_RecordID))], ['carry'])
-  assert.ok(exited.every(r => r.ServiceEndDate === '2026-09-07'))
+  assert.deepEqual(Array.from(exited, r => [r.T2_RecordID, r.Safe_Location_Status]), [[firstExit, '1-Safe/Stable Location'], [secondExit, '2-Not Safe/Unknown']])
   const october = { ReportPeriodStart: '2026-10-01', ReportPeriodEnd: '2026-10-31' }
   const octoberExits = (await execute(exit, october)).DES_DV_monthly_02_data.rows
-  assert.ok(octoberExits.some(r => r.Client_RecordID === 'new' && r.ServiceEndDate === '2026-10-20'), 'preserve the source treatment of open shelter enrollment end dates')
+  assert.equal(octoberExits.length, 0, 'open enrollment never produces an exit')
   const octoberServed = (await execute(client, october)).DES_DV_monthly_02_data.rows
   assert.ok(octoberServed.some(r => r.Client_RecordID === 'new' && r.MonthServed === '2026-10-01'), 'open shelter enrollment carries over without a new service')
+})
+
+test('Exhibit E DQ source plans keep true exits independent of service data and explicitly load outreach precedence', async () => {
+  const snapshot = fixture()
+  snapshot.unavailable.Services = 'Service read failed.'
+  const runtime = loader({ reportDataverse: { loadReportSnapshot: async () => structuredClone(snapshot) } })
+  const plan = runtime('nativeDesDvPlan')
+  for (const id of [plan.EXHIBIT_E_CLIENT_DQ_ID, plan.EXHIBIT_E_EXITS_DQ_ID]) {
+    const report = catalog.reports.find(r => r.id === id), planned = planner.planLegacyReport(report, catalog)
+    const fields = id === plan.EXHIBIT_E_EXITS_DQ_ID ? plan.EXHIBIT_E_EXIT_REQUIREMENTS : plan.EXHIBIT_E_HOUR_REQUIREMENTS
+    for (const [table, names] of Object.entries(fields)) assert.ok(names.every(field => planned.required[table].includes(field)))
+    const result = await runtime('runLegacyReport').runLegacyReport(report, catalog, params, {}, new AbortController().signal, () => {})
+    if (id === plan.EXHIBIT_E_EXITS_DQ_ID) {
+      assert.deepEqual(Object.keys(planned.required).sort(), ['Client_Profile', 'ProgramEnrollment'])
+      assert.ok(Array.isArray(result.datasets.DES_DV_monthly_02_data.rows))
+    } else assert.match(result.datasets.DES_DV_monthly_02_MCBAHours.unavailable, /Service read failed/)
+  }
 })

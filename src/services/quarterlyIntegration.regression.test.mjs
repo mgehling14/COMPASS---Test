@@ -19,7 +19,7 @@ const legacyRunners = {
   desBosReport: { runDesBosReport: unexpected },
 }
 
-function moduleLoader({ readSnapshot = unexpected, react = React, browser, DateClass = Date } = {}) {
+function moduleLoader({ readSnapshot = unexpected, runLegacy = unexpected, react = React, browser, DateClass = Date } = {}) {
   const cache = new Map()
   function load(url) {
     if (cache.has(url.href)) return cache.get(url.href)
@@ -29,6 +29,7 @@ function moduleLoader({ readSnapshot = unexpected, react = React, browser, DateC
     if (legacyViews.has(name)) return () => null
     if (name.endsWith('.css')) return {}
     if (name.endsWith('.json')) return JSON.parse(readFileSync(url, 'utf8'))
+    if (name === 'runLegacyReport') return { runLegacyReport: runLegacy }
     if (Object.hasOwn(legacyRunners, name)) return legacyRunners[name]
     const source = ['.ts', '.tsx'].map(ext => new URL(url.href + ext)).find(existsSync)
     const module = { exports: {} }
@@ -192,7 +193,9 @@ test('Program Metrics offers summary export, while VOCA disables only unavailabl
   assert.ok(program.quarterly.downloads.some(list => list.rows.length && !list.unavailable))
   const funded = render(voca)
   assert.match(funded, /Direct services/)
-  assert.match(funded, /Counted-row downloads/)
+  assert.match(funded, /Data quality checks/)
+  assert.match(funded, /Client demographics DQ/)
+  assert.match(funded, /Client services DQ/)
   assert.match(funded, /Unavailable: The VOCA form source was denied\./)
   const downloads = [...funded.matchAll(/<strong>([^<]+)<\/strong><p\b[^>]*>[^<]*<\/p><\/div><div\b[^>]*><button\b([^>]*)>View rows<\/button><button\b([^>]*)>Download CSV<\/button>/g)]
   const controls = new Map(downloads.map(([, title, view, csv]) => [title, [view, csv]]))
@@ -267,7 +270,8 @@ test('report navigation denies unauthorized use and routes a Reporting user to t
   assert.equal((nav.match(/<select\b/g) || []).length, 1)
   assert.match(nav, /DES DV Monthly Report/)
   assert.match(nav, /VOCA Quarterly/)
-  assert.doesNotMatch(nav, /<optgroup|Quarterly reports|Other reports/)
+  assert.doesNotMatch(nav, /<optgroup|Quarterly reports|Other reports| DQ/)
+  assert.match(nav, /DV Shelter Exceptions/)
   assert.match(reader, /VOCA Quarterly/)
   assert.doesNotMatch(reader, /value="voca-quarterly-service-data-v26-0"|value="sage-client-dq-report-v25-0"|Report Mapping Setup/)
   assert.equal(reads, 0, 'rendering access controls never reads report records')
@@ -291,6 +295,37 @@ test('report navigation denies unauthorized use and routes a Reporting user to t
   assert.match(result, /VOCA direct services/)
 })
 
+test('monthly data quality checks inherit the completed report dates and return without a second parent run', async () => {
+  const hooks = hookHarness(), calls = []
+  const Panel = moduleLoader({ react: hooks.react, runLegacy: async (report, _catalog, parameters) => {
+    calls.push([report.id, parameters.ReportPeriodStart, parameters.ReportPeriodEnd])
+    return { generatedAt: '2026-12-02', datasets: {}, warnings: [], displayIds: {} }
+  }, DateClass: fixedDate('2026-12-02T19:00:00Z') })('LegacyReportsPanel').default
+  const render = () => hooks.render(Panel, { canView: true, canManage: false })
+  const choose = id => render().props.children[0].props.children.props.children[1].props.onChange({ target: { value: id } })
+  const report = catalog.reports.find(r => r.id === 'des-dv-monthly-report-exhibit-e-v26-0')
+  const check = catalog.reports.find(r => r.id === 'des-dv-client-exits-dq-exhibit-e-v25-0')
+  choose(report.id)
+  assert.equal(button(render(), check.title), undefined)
+  button(render(), 'View Report').props.onClick()
+  await setImmediate()
+  assert.ok(button(render(), check.title))
+  button(render(), check.title).props.onClick()
+  await setImmediate()
+  const detail = render()
+  assert.match(renderToStaticMarkup(detail), /<fieldset disabled="" class="reporting-parameters"/)
+  assert.ok(button(detail, 'Print report'))
+  button(detail, 'Back to ' + report.title).props.onClick()
+  assert.ok(button(render(), check.title))
+  assert.deepEqual(calls, [[report.id, '2026-11-01', '2026-11-30'], [check.id, '2026-11-01', '2026-11-30']])
+  choose('ovw-monthly-report-exhibit-j-v26-1')
+  assert.equal(button(render(), check.title), undefined)
+  button(render(), 'View Report').props.onClick()
+  await setImmediate()
+  assert.ok(button(render(), catalog.reports.find(r => r.id === 'ovw-dq-report-v26-1').title))
+  assert.equal(button(render(), check.title), undefined)
+})
+
 // These checks protect the compact summary without dropping any source measures.
 test('quarterly summary shows four primary measures and retains secondary metrics and warnings', async () => {
   const { snapshot } = fixture()
@@ -302,7 +337,7 @@ test('quarterly summary shows four primary measures and retains secondary metric
     assert.match(html, /<details class="quarterly-warnings">/)
     assert.match(html, /role="tablist"/)
     assert.match(html, /Print report/)
-    if (family === 'sage') assert.match(html, /SAGE hour definitions pending/)
+    if (family === 'sage') assert.match(html, /Case management hours/)
   }
 })
 

@@ -43,7 +43,6 @@
 .reporting-workspace .quarterly-measure > strong { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .reporting-workspace .quarterly-measure .hint { grid-column: 1 / -1; font-size: 12px; }
 .reporting-workspace .quarterly-measure .quarterly-link { justify-self: start; margin-top: 4px; grid-column: 1 / -1; }
-.reporting-workspace .quarterly-pending { display: flex; gap: 8px 14px; flex-wrap: wrap; padding: 11px 14px; border-left: 3px solid #bc8628; border-radius: 4px; background: color-mix(in srgb, #bc8628 10%, var(--report-surface)); color: var(--report-ink); font-size: 13px; line-height: 1.5; margin-bottom: 18px; }
 .reporting-workspace .quarterly-review-note { margin: 18px 0 12px; color: var(--report-muted); font-size: 12px; line-height: 1.5; }
 .reporting-workspace .quarterly-rules, .reporting-workspace .quarterly-warnings { border: 0; border-top: 1px solid var(--report-line); border-radius: 0; margin: 0; padding: 12px 0; }
 .reporting-workspace .quarterly-rules summary, .reporting-workspace .quarterly-warnings summary { color: var(--report-muted); font-size: 13px; font-weight: 500; cursor: pointer; }
