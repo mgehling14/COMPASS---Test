@@ -221,7 +221,7 @@ function hookHarness() {
 
 function button(tree, label) {
   if (!React.isValidElement(tree)) return undefined
-  if (tree.type === 'button' && tree.props.children === label) return tree
+  if (tree.type === 'button' && (tree.props['aria-label'] === label || tree.props.children === label || React.Children.toArray(tree.props.children).some(child => React.isValidElement(child) && child.props.children === label))) return tree
   return React.Children.toArray(tree.props.children).map(child => button(child, label)).find(Boolean)
 }
 
@@ -265,7 +265,7 @@ test('report navigation denies unauthorized use and routes a Reporting user to t
   const nav = reader.match(/<nav\b[^>]*aria-label="Quarterly report families"[^>]*>[\s\S]*?<\/nav>/)?.[0]
   assert.ok(nav)
   assert.equal((nav.match(/<button\b/g) || []).length, 5)
-  assert.match(reader, /VOCA Quarterly Report — Clients &amp; Direct Services/)
+  assert.match(reader, /Clients and direct services/)
   assert.doesNotMatch(reader, /value="voca-quarterly-service-data-v26-0"|value="sage-client-dq-report-v25-0"|Report Mapping Setup/)
   assert.equal(reads, 0, 'rendering access controls never reads report records')
 
@@ -273,11 +273,40 @@ test('report navigation denies unauthorized use and routes a Reporting user to t
   const DrivenPanel = moduleLoader({ ...setup, react: hooks.react })('LegacyReportsPanel').default
   const props = { canView: true, canManage: false }
   button(hooks.render(DrivenPanel, props), 'VOCA Quarterly').props.onClick()
-  button(hooks.render(DrivenPanel, props), 'View Report').props.onClick()
+  button(hooks.render(DrivenPanel, props), 'Run report').props.onClick()
   await setImmediate()
   assert.equal(reads, 1)
   const result = renderToStaticMarkup(hooks.render(DrivenPanel, props))
   assert.match(result, /VOCA Quarterly · FY2026 Q1/)
   assert.match(result, /Receiving client demographics/)
   assert.match(result, /VOCA direct services/)
+})
+
+// These checks protect the compact summary without dropping any source measures.
+test('quarterly summary shows four primary measures and retains secondary metrics and warnings', async () => {
+  const { snapshot } = fixture()
+  for (const family of ['des-dv', 'des-sv', 'sage', 'voca', 'program-metrics']) {
+    const result = await calculate(family, snapshot)
+    const html = renderToStaticMarkup(React.createElement(QuarterlyReportView, { result }))
+    assert.equal((html.match(/class="quarterly-metric"/g) || []).length, Math.min(4, result.quarterly.metrics.length))
+    for (const item of result.quarterly.metrics) assert.ok(html.includes(item.label.replaceAll('&', '&amp;')), item.label)
+    assert.match(html, /<details class="quarterly-warnings">/)
+    assert.match(html, /role="tablist"/)
+    assert.match(html, /Print report/)
+    if (family === 'sage') assert.match(html, /SAGE hour definitions pending/)
+  }
+})
+
+test('printing from Services retains summary measures and suppresses duplicate cohort table', async () => {
+  const { snapshot } = fixture()
+  const result = await calculate('des-dv', snapshot)
+  const hooks = hookHarness()
+  const View = moduleLoader({ react: hooks.react })('QuarterlyReportView').default
+  button(hooks.render(View, { result }), 'Services').props.onClick()
+  const html = renderToStaticMarkup(hooks.render(View, { result }))
+  assert.match(html, /class="quarterly-summary quarterly-hidden"/)
+  assert.equal((html.match(/class="quarterly-metric"/g) || []).length, 4)
+  const css = readFileSync(fromHere('./reporting/QuarterlyReports.css'), 'utf8')
+  assert.match(css, /@media print[^]*?\.quarterly-summary\s*\{\s*display:block !important/)
+  assert.match(css, /\.quarterly-summary-grid > div:first-child\s*\{\s*display:none/)
 })

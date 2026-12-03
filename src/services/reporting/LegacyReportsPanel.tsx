@@ -23,11 +23,35 @@ import { runQuarterlyReport } from './quarterlyReport'
 import QuarterlyReportView from './QuarterlyReportView'
 import type { QuarterlyFamily, QuarterlyPeriod, QuarterlyReportResult } from './quarterlyTypes'
 import './LegacyReports.css'
+import './ReportingWorkspace.css'
 
 const catalog: ReportCatalog = { ...(catalogData as unknown as ReportCatalog), reports: [...(catalogData as unknown as ReportCatalog).reports, SASP_MUSKIE_REPORT, GLENDALE_REPORT, ...DES_BOS_REPORTS] }
 const quarterlyReports = catalog.reports.filter(entry => quarterlyFamily(entry) && entry.id !== 'voca-quarterly-service-data-v26-0')
 const convertedDq = new Set(['des-sv-client-dq-v24-1', 'des-sv-client-services-dq-v24-1', 'des-sv-helpline-call-dq-v24-0', 'des-dv-client-dq-exhibit-f-v25-0', 'des-dv-client-services-dq-exhibit-f-v25-0', 'sage-client-dq-report-v25-0', 'sage-client-services-dq-report-v25-0', 'voca-client-demographics-dq-report-v25-0', 'voca-client-services-dq-report-v25-0', 'voca-quarterly-service-data-v26-0'])
-const quarterlyTitle = (id: string, title: string) => id === 'voca-quarterly-client-data-v26-0' ? 'VOCA Quarterly Report — Clients & Direct Services' : title
+const otherReports = catalog.reports.filter(entry => !quarterlyFamily(entry) && !convertedDq.has(entry.id))
+const familyDisplay: Record<QuarterlyFamily, { label: string; caption: string; title: string; description: string }> = {
+  'des-dv': {
+    label: 'DES DV · Exhibit F', caption: 'Domestic violence · All funders',
+    title: 'DES DV Quarterly Report', description: 'Exhibit F covers domestic violence clients and services across all funders.',
+  },
+  'des-sv': {
+    label: 'DES SV · Exhibit C', caption: 'REACH Center · All funders',
+    title: 'DES SV Quarterly Report', description: 'Exhibit C covers REACH Center clients and services across all funders.',
+  },
+  sage: {
+    label: 'DV & SV SAGE', caption: 'VOCA-funded activity',
+    title: 'DV and SV SAGE Report', description: 'Clients requesting and receiving VOCA-funded services and their service outcomes.',
+  },
+  voca: {
+    label: 'VOCA Quarterly', caption: 'Clients and direct services',
+    title: 'VOCA Quarterly Report', description: 'Client demographics and direct services in one report.',
+  },
+  'program-metrics': {
+    label: 'Program Metrics', caption: 'Program activity · July fiscal year',
+    title: 'Program Metrics', description: 'Quarterly and fiscal year-to-date activity for one program.',
+  },
+}
+const periodDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 function quarterlyDefaults(family: QuarterlyFamily): Record<string, unknown> {
   const now = new Date(), startMonth = family === 'program-metrics' ? 6 : 9
   return { Fiscal_Year: now.getFullYear() + Number(now.getMonth() >= startMonth), Quarter: `Q${Math.floor((now.getMonth() - startMonth + 12) % 12 / 3) + 1}`, Program_Name: 'DVSTOP' }
@@ -55,7 +79,9 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
   const desBos = isDesBosReport(report)
   const native = isNativeDesDvReport(report)
   const ovwCalendar = usesOvwFiscalCalendar(report)
-  const choices = catalog.reports.filter((entry) => !convertedDq.has(entry.id) && quarterlyTitle(entry.id, entry.title).toLowerCase().includes(find.trim().toLowerCase()))
+  const search = find.trim().toLowerCase()
+  const choices = otherReports.filter(entry => entry.title.toLowerCase().includes(search))
+  const selectionDisabled = busy || schemaBusy
   useEffect(() => () => { request.current?.abort(); schemaRequest.current?.abort() }, [])
   useEffect(() => { if (!canView) { request.current?.abort(); schemaRequest.current?.abort(); setResult(null) } }, [canView])
   useEffect(() => { if (!canManage) { schemaRequest.current?.abort(); setSchema(null); setMappings(structuredClone(DEFAULT_REPORT_MAPPINGS)); setNativeOptions(structuredClone(DEFAULT_NATIVE_DES_DV_OPTIONS)) } }, [canManage])
@@ -84,35 +110,273 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
       setProgress(quarterly ? 'Report complete. Review data availability and calculation notes before submission.' : `Finished: ${ready} available dataset(s), ${report.datasets.length - ready} unavailable. Review limitations before using the report.`)
     } catch (failure) { if (controller.signal.aborted) setProgress('Cancelled; no partial report retained.'); else setError(String((failure as Error)?.message || failure)) } finally { if (request.current === controller) { request.current = null; setBusy(false) } }
   }
-  if (!canView) return <article className="panel hub-card"><h3>Report Library</h3><p className="hint">Reports require the Reporting or IT Admin role and are unavailable in View as User.</p></article>
-  return <article className="panel hub-card legacy-reports">
-    <h3>Report Library</h3><p className="hint">Run a quarterly report or choose an existing monthly report from the library. Review counts and definitions before official submission. Reports never save or change source records.</p>
-    <nav className="quarterly-family-nav" aria-label="Quarterly report families">{quarterlyReports.map(entry => <button key={entry.id} type="button" className="secondary" disabled={busy || schemaBusy} aria-pressed={selected === entry.id} onClick={() => chooseReport(entry.id)}>{({ 'des-dv': 'DES DV · Exhibit F', 'des-sv': 'DES SV · Exhibit C', sage: 'DV & SV SAGE', voca: 'VOCA Quarterly', 'program-metrics': 'Program Metrics' })[quarterlyFamily(entry)!]}</button>)}</nav>
-    <p className="hint">Archived records are excluded. Client Profiles marked cmps_excludefromreports = Yes (125570000), and records linked directly or through their Program Enrollments, are excluded. No or blank is included unless archived. Names and creators do not determine inclusion. IT Admin can change Report Inclusion on an opened Client Profile. Rerun reports after changing inclusion.</p>
-    <fieldset disabled={busy || schemaBusy} className="legacy-report-controls"><legend>Choose report and parameters</legend>
-      <label>Find report<input value={find} onChange={(event) => setFind(event.target.value)} placeholder="DES, VOCA, OVW, SAGE, DQ…" /></label>
-      <label>Report<select value={selected} onChange={(event) => chooseReport(event.target.value)}>{!choices.some((entry) => entry.id === selected) ? <option value={selected}>{quarterlyTitle(report.id, report.title)}</option> : null}{choices.map((entry) => <option key={entry.id} value={entry.id}>{quarterlyTitle(entry.id, entry.title)}</option>)}</select></label>
-      {report.parameters.map((field) => <label key={field.name}>{field.prompt || field.name}{field.values.length ? <select value={String(parameters[field.name] ?? '')} onChange={(event) => { setParameters((current) => ({ ...current, [field.name]: event.target.value })); clear() }}>{field.values.map((value) => <option key={value.value} value={value.value}>{legacyLabel(value.label || value.value).replaceAll('CAAFA Outreach', 'DV Outreach')}</option>)}</select> : <input type={field.type === 'Month' ? 'month' : field.type === 'DateTime' ? 'date' : field.type === 'Integer' ? 'number' : 'text'} value={String(parameters[field.name] ?? '')} onChange={(event) => { setParameters((current) => ({ ...current, [field.name]: field.type === 'Integer' ? Number(event.target.value) : event.target.value })); clear() }} />}</label>)}
-    </fieldset>
-    {quarterly ? <><div className="quarterly-period"><strong>{selectedPeriod ? `FY${selectedPeriod.fiscalYear} Q${selectedPeriod.quarter}: ${selectedPeriod.start} – ${selectedPeriod.end}` : periodError}</strong><span>{selectedPeriod?.calendar} · Fiscal year named for its ending year</span></div><p className="hint">{quarterly === 'program-metrics' ? 'One program, July fiscal year. Quarterly and YTD clients are independently deduplicated. Print and report export are available; no dedicated counted-row downloads.' : quarterly === 'sage' || quarterly === 'voca' ? 'VOCA funding only. Every client receiving a qualifying service also belongs to requesting. Counted-row downloads explain each contribution.' : 'All funders. DES quarterly counting follows the established October reporting-year foundation. Contributing records are available with the result.'}</p></> : desBos ? <p className="hint">DES BOS reports follow the supplied monthly Excel layouts for A New Leaf, CAAFA Shelter. Exhibit A summarizes shelter screenings marked not placed in shelter by turnaway reason. Exhibit D includes every CAAFA Shelter service recorded as Resource Navigation or with Referral/Resource in Service or Service Other. Internal Referral, External Referral, and Resources remain separate Type of Service values. Blank HMIS IDs or agencies remain visible, and exact duplicate source records are retained. Missing source fields remain blank rather than being inferred.</p> : glendale ? <p className="hint">City of Glendale: Faith House Shelter, all funders. July 1-June 30 reset with DES first-count and DV Outreach transfer rules. Count every person; add a separate household total with HoH-only demographics. Household results use an approved current-membership snapshot. HUD income and reimbursement amounts are not inferred. Each section has CSV and Word downloads.</p> : sasp ? <p className="hint">SASP MUSKIE: REACH Center enrollments with Services funder SASP only. One report groups the original three sections and PDF-reference supplements under Monthly, then Annual, with separate section downloads. Full datasets also retain selected-range totals for auditing. Calls means every qualifying Services record, regardless of Meeting Mode, never Helpline. All periods are limited to the selected dates; age uses the first qualifying service in each period. No fiscal reference rows or October 1 once-per-year counting rule are needed. Missing supplemental fields do not disable the original sections. A completion/mapping checklist identifies manual items and unverified old-system equivalents. Each section has CSV and Word downloads.</p> : native ? <><p className="hint">Native DES DV calculation — this report uses the existing Dataverse connector and ordinary app code. No browser SQL engine, workers, WebAssembly, or environment security changes are required.</p>
-      {canManage ? <details><summary>IT Admin — Native DES DV Counting Setup</summary><p className="hint">October 1–September 30 reset; continuing enrollments count again on October 1; a first DV Outreach count permits one later transfer count. Shelter transitional stays are combined under their normal program names. TANF comes from the counted enrollment. These settings affect this preview only; review before official use.</p>
-      <fieldset disabled={busy || schemaBusy} className="legacy-report-controls"><legend>Classification and MCBA hours</legend>
-        <label>DV Outreach first yearly count<select value={nativeOptions.outreachCountDate} onChange={(event) => { setNativeOptions((current) => ({ ...current, outreachCountDate: event.target.value as NativeDesDvOptions['outreachCountDate'] })); clear() }}><option value="service">First actual Service date (legacy Section F)</option><option value="enrollment">Program Enrollment start date</option></select></label>
-        <label><span><input type="checkbox" checked={nativeOptions.allowClientTypeFallback} onChange={(event) => { setNativeOptions((current) => ({ ...current, allowClientTypeFallback: event.target.checked })); clear() }} />Use Enrollment Client Type if Date of Birth is unavailable; flag the fallback</span></label>
-        <p className="hint">People Served always shows TANF Adult, TANF Child, non-TANF Adult, and non-TANF Child, including zero counts.</p>
-        <p className="hint">MCBA hours include all DV Outreach services in the selected period, regardless of service category. Missing or invalid minutes are flagged.</p>
-      </fieldset><button type="button" className="secondary" disabled={busy || schemaBusy} onClick={() => download(JSON.stringify({ version: 1, report: report.id, nativeOptions, mappings }, null, 2), 'des-dv-native-report-setup.json', 'application/json')}>Download Native Report Setup</button></details> : null}
-      <p className="legacy-report-unavailable">This DES date-range report does not need Ref_Dates or capacity/budget rows. Agency fiscal/quarter labels remain blank rather than guessed. Other report sections that depend on the deferred reference tables remain unavailable.</p></> : ovwCalendar ? <p className="hint">OVW fiscal calendar: October 1?September 30, with fiscal year named by its ending year (for example, FY 2026 is October 1, 2025?September 30, 2026). Q1: Oct?Dec; Q2: Jan?Mar; Q3: Apr?Jun; Q4: Jul?Sep. Monthly date references are generated in the app, including earlier service months needed for yearly counting. Budget/capacity figures are not inferred.</p> : <p className="legacy-report-unavailable">Fiscal/month/quarter reference rows and budget/capacity data are deliberately deferred. Sections depending on them are marked unavailable—not displayed as zero. Some original queries use date range OR fiscal year/quarter; keep those parameters consistent when reference data is added.</p>}
-    {canManage ? <details><summary>IT Admin — Report Mapping Setup</summary><p className="hint">Defaults come from current form code and are verified against actual metadata when used. Changes apply to this tab only. $id uses the Dataverse GUID for safe joins; $hours derives minutes ÷ 60; $enrollmentLabel derives the program from a verified parent lookup. Report output shows app Record IDs. OVW State monthly references are generated locally; other agency calendars and budget/capacity reference data remain deferred.</p>
-      <fieldset disabled={busy || schemaBusy} className="legacy-report-controls"><legend>Current table bindings</legend><label>Legacy table<select value={mappingTable} onChange={(event) => { setMappingTable(event.target.value); setSchema(null); clear() }}>{Object.keys(mappings).map((table) => <option key={table}>{table}</option>)}</select></label><label>Current Dataverse table alias<input value={mappings[mappingTable].alias} onChange={(event) => { setMappings((current) => ({ ...current, [mappingTable]: { ...current[mappingTable], alias: event.target.value } })); setSchema(null); clear() }} /></label>
-      {(['clientLookup', 'enrollmentLookup', 'householdLookup'] as const).filter((field) => field in mappings[mappingTable]).map((field) => <label key={field}>{field === 'clientLookup' ? 'Client Profile lookup logical column' : field === 'enrollmentLookup' ? 'Program Enrollment lookup logical column' : 'Household lookup logical column'}<input value={mappings[mappingTable][field] || ''} onChange={(event) => { setMappings((current) => ({ ...current, [mappingTable]: { ...current[mappingTable], [field]: event.target.value } })); clear() }} /></label>)}
-      <button type="button" className="secondary" onClick={() => void inspectSchema()}>{schemaBusy ? 'Reading metadata…' : 'Read Current Columns'}</button>
-      {Object.entries(mappings[mappingTable].fields).map(([legacy, field]) => <label key={legacy}>{legacy}<input list="legacy-report-columns" value={field} onChange={(event) => changeField(legacy, event.target.value)} /></label>)}<datalist id="legacy-report-columns">{schema?.Attributes.map((attribute) => <option key={attribute.LogicalName} value={attribute.LogicalName}>{attribute.AttributeType}</option>)}</datalist>
-      </fieldset><button type="button" className="secondary" disabled={busy || schemaBusy} onClick={() => download(JSON.stringify({ version: 1, mappings }, null, 2), 'compass-report-mappings.json', 'application/json')}>Download Mapping Configuration</button>
-    </details> : null}
-    {canManage ? <details><summary>Source SQL and report dependencies</summary><p className="hint">Original SQL is provided for comparison only. It is not editable/executable through this screen.</p>{report.datasets.map((dataset) => <section key={dataset.name}><h4>{dataset.name}</h4><p className="hint">{plan.datasets[dataset.name].unavailable || `Tables: ${plan.datasets[dataset.name].tables.join(', ')}`}</p><pre>{dataset.sourceSql}</pre></section>)}</details> : null}
-    <div className="legacy-report-actions"><button type="button" disabled={busy || schemaBusy} onClick={() => void run()}>{busy ? 'Building report…' : 'View Report'}</button>{busy ? <button type="button" className="secondary" onClick={() => request.current?.abort()}>Cancel</button> : null}{result ? <button type="button" className="secondary" onClick={() => window.print()}>Print Displayed Report</button> : null}</div>
-    <p className="hint" role="status" aria-live="polite">{progress}</p>{error ? <p className="error" role="alert">{error}</p> : null}
-    {result && quarterly && 'quarterly' in result ? <QuarterlyReportView key={`${selected}-${result.generatedAt}`} result={result as QuarterlyReportResult} /> : result ? <><section className="legacy-report-validation"><h4>Validation / Data Availability</h4><p>Not validated against production or legacy report totals yet. Data changes during a run may require rerunning. Current app archive boundaries apply.</p>{!sasp && !glendale && !desBos ? <label><span><input type="checkbox" checked={expandDetails} onChange={(event) => setExpandDetails(event.target.checked)} /> Expand all collapsible report details</span></label> : null}{result.warnings.map((warning, index) => <p key={index}>{warning}</p>)}{Object.entries(result.datasets).map(([name, dataset]) => <div key={name}><strong>{name}: </strong>{dataset.unavailable ? <span>{dataset.unavailable}</span> : <><span>{dataset.rows?.length.toLocaleString()} row(s)</span> <button type="button" className="secondary" onClick={() => { const rows = dataset.rows || [], fields = [...new Set(rows.flatMap(Object.keys))].filter((field) => field !== '__reportRowId'); download(reportCsv([fields, ...rows.map((row) => fields.map((field) => { const value = row[field]; return typeof value === 'string' && result.displayIds[value] ? result.displayIds[value] : value === null || value === undefined ? '' : String(value) }))]), `${report.id}-${name}.csv`) }}>Download Full Dataset</button></>}</div>)}</section>{sasp ? <SaspMuskieReportView result={result} parameters={parameters} expandDetails={expandDetails} /> : glendale ? <GlendaleReportView result={result} parameters={parameters} /> : desBos ? <DesBosReportView report={report} result={result} parameters={parameters} /> : <LegacyReportView report={report} parameters={parameters} result={result} expandDetails={expandDetails} />}</> : null}
-  </article>
+  if (!canView) {
+    return (
+      <article className="reporting-workspace reporting-workspace-denied">
+        <h2>Reporting</h2>
+        <p className="hint">Reports require the Reporting or IT Admin role and are unavailable in View as User.</p>
+      </article>
+    )
+  }
+
+  const family = quarterly ? familyDisplay[quarterly] : null
+  return (
+    <article className="reporting-workspace">
+      <nav className="reporting-sidebar" aria-label="Quarterly report families">
+        <h3 className="reporting-sidebar-heading">Quarterly reports</h3>
+        <div className="reporting-families">
+          {quarterlyReports.map(entry => {
+            const display = familyDisplay[quarterlyFamily(entry)!]
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                className="reporting-family"
+                disabled={selectionDisabled}
+                aria-pressed={selected === entry.id}
+                onClick={() => chooseReport(entry.id)}
+              >
+                <span>{display.label}</span>
+                <span className="reporting-family-caption">{display.caption}</span>
+              </button>
+            )
+          })}
+        </div>
+        <details className="reporting-library" open={!quarterly}>
+          <summary>Other reports</summary>
+          <fieldset disabled={selectionDisabled} aria-label="Other reports">
+            <label>
+              Find a report
+              <input type="search" value={find} onChange={event => setFind(event.target.value)} />
+            </label>
+            <label>
+              Report
+              <select value={quarterly ? '' : selected} onChange={event => chooseReport(event.target.value)}>
+                {quarterly ? <option value="" disabled>Choose a report</option> : null}
+                {!quarterly && !choices.some(entry => entry.id === selected) ? <option value={selected}>{report.title}</option> : null}
+                {choices.map(entry => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
+              </select>
+            </label>
+            {choices.length === 0 ? <p className="hint">No matching reports.</p> : null}
+          </fieldset>
+        </details>
+      </nav>
+
+      <div className="reporting-content">
+        <header className="reporting-heading">
+          <h2>{family?.title ?? report.title}</h2>
+          {family ? <p>{family.description}</p> : null}
+        </header>
+
+        <div className="reporting-filter-bar">
+          <fieldset disabled={selectionDisabled} className="reporting-parameters" aria-label="Report parameters">
+            {report.parameters.map(field => (
+              <label key={field.name}>
+                {field.prompt || field.name}
+                {field.values.length ? (
+                  <select
+                    value={String(parameters[field.name] ?? '')}
+                    onChange={event => { setParameters(current => ({ ...current, [field.name]: event.target.value })); clear() }}
+                  >
+                    {field.values.map(value => (
+                      <option key={value.value} value={value.value}>
+                        {legacyLabel(value.label || value.value).replaceAll('CAAFA Outreach', 'DV Outreach')}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type={field.type === 'Month' ? 'month' : field.type === 'DateTime' ? 'date' : field.type === 'Integer' ? 'number' : 'text'}
+                    value={String(parameters[field.name] ?? '')}
+                    onChange={event => { setParameters(current => ({ ...current, [field.name]: field.type === 'Integer' ? Number(event.target.value) : event.target.value })); clear() }}
+                  />
+                )}
+              </label>
+            ))}
+          </fieldset>
+
+          {quarterly ? (
+            <div className="reporting-period">
+              {selectedPeriod ? (
+                <>
+                  <strong>{periodDate.format(new Date(selectedPeriod.start))} – {periodDate.format(new Date(selectedPeriod.end))}</strong>
+                  <span>{selectedPeriod.calendar}</span>
+                </>
+              ) : <span>{periodError}</span>}
+            </div>
+          ) : null}
+
+          <div className="reporting-actions">
+            <button type="button" className="primary" disabled={selectionDisabled} onClick={() => void run()}>
+              {busy ? 'Building report…' : quarterly ? 'Run report' : 'View Report'}
+            </button>
+            {busy ? <button type="button" className="secondary" onClick={() => request.current?.abort()}>Cancel</button> : null}
+            {result && !quarterly ? <button type="button" className="secondary" onClick={() => window.print()}>Print Displayed Report</button> : null}
+          </div>
+        </div>
+
+        <p className="reporting-status" role="status">{progress}</p>
+        {error ? <p className="error" role="alert">{error}</p> : null}
+
+        {result && quarterly && 'quarterly' in result ? (
+          <QuarterlyReportView key={`${selected}-${result.generatedAt}`} result={result as QuarterlyReportResult} />
+        ) : result ? (
+          <>
+            <section className="legacy-report-validation">
+              <h4>Validation / Data Availability</h4>
+              <p>Not validated against production or legacy report totals yet. Data changes during a run may require rerunning. Current app archive boundaries apply.</p>
+              {!sasp && !glendale && !desBos ? (
+                <label><input type="checkbox" checked={expandDetails} onChange={event => setExpandDetails(event.target.checked)} /> Expand all collapsible report details</label>
+              ) : null}
+              {result.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
+              {Object.entries(result.datasets).map(([name, dataset]) => (
+                <div key={name}>
+                  <strong>{name}: </strong>
+                  {dataset.unavailable ? <span>{dataset.unavailable}</span> : (
+                    <>
+                      <span>{dataset.rows?.length.toLocaleString()} row(s)</span>{' '}
+                      <button type="button" className="secondary" onClick={() => {
+                        const rows = dataset.rows || []
+                        const fields = [...new Set(rows.flatMap(Object.keys))].filter(field => field !== '__reportRowId')
+                        const csv = reportCsv([fields, ...rows.map(row => fields.map(field => {
+                          const value = row[field]
+                          return typeof value === 'string' && result.displayIds[value] ? result.displayIds[value] : value === null || value === undefined ? '' : String(value)
+                        }))])
+                        download(csv, `${report.id}-${name}.csv`)
+                      }}>Download Full Dataset</button>
+                    </>
+                  )}
+                </div>
+              ))}
+            </section>
+            {sasp ? <SaspMuskieReportView result={result} parameters={parameters} expandDetails={expandDetails} />
+              : glendale ? <GlendaleReportView result={result} parameters={parameters} />
+                : desBos ? <DesBosReportView report={report} result={result} parameters={parameters} />
+                  : <LegacyReportView report={report} parameters={parameters} result={result} expandDetails={expandDetails} />}
+          </>
+        ) : quarterly && !busy && !error ? (
+          <div className="reporting-empty"><p>Choose a period, then run the report to see the results.</p></div>
+        ) : null}
+
+        <details className="reporting-disclosure">
+          <summary>Report inclusion</summary>
+          <p className="hint">Archived records are excluded. Client Profiles marked cmps_excludefromreports = Yes (125570000), and records linked directly or through their Program Enrollments, are excluded. No or blank is included unless archived. Names and creators do not determine inclusion. IT Admin can change Report Inclusion on an opened Client Profile. Rerun reports after changing inclusion.</p>
+          {quarterly === 'program-metrics' ? <p className="hint">Program Metrics counts distinct clients separately for the quarter and the fiscal year to date. Use the report’s print and export actions to share the results.</p> : null}
+          {quarterly === 'sage' || quarterly === 'voca' ? <p className="hint">VOCA funding only. Every client receiving a qualifying service also belongs to the requesting group. Counted-row downloads show how records contributed to the report.</p> : null}
+          {quarterly === 'des-dv' || quarterly === 'des-sv' ? <p className="hint">DES quarterly reports include all funders and follow the October reporting year. Contributing records are available with the result.</p> : null}
+        </details>
+
+        {!quarterly ? (
+          <details className="reporting-disclosure">
+            <summary>Report notes</summary>
+            {desBos ? (
+              <p className="hint">DES BOS reports follow the supplied monthly Excel layouts for A New Leaf, CAAFA Shelter. Exhibit A summarizes shelter screenings marked not placed in shelter by turnaway reason. Exhibit D includes every CAAFA Shelter service recorded as Resource Navigation or with Referral/Resource in Service or Service Other. Internal Referral, External Referral, and Resources remain separate Type of Service values. Blank HMIS IDs or agencies remain visible, and exact duplicate source records are retained. Missing source fields remain blank rather than being inferred.</p>
+            ) : glendale ? (
+              <p className="hint">City of Glendale: Faith House Shelter, all funders. The July 1–June 30 reporting year uses DES first-count and DV Outreach transfer rules. Counts include each person and a separate household total with head-of-household demographics. Household results use an approved current-membership snapshot. HUD income and reimbursement amounts are not inferred. Each section has CSV and Word downloads.</p>
+            ) : sasp ? (
+              <p className="hint">SASP MUSKIE includes REACH Center enrollments with SASP-funded services. The report groups the original three sections and PDF-reference supplements under Monthly, then Annual, with separate CSV and Word downloads. Full datasets preserve selected-range totals for auditing. Calls count every qualifying Services record, regardless of meeting mode. All periods use the selected dates. Age uses the first qualifying service in each period. Original sections remain available when supplemental fields are missing. The completion checklist identifies manual items and unverified old-system equivalents.</p>
+            ) : native ? (
+              <>
+                <p className="hint">Native DES DV uses the existing Dataverse connection.</p>
+                <p className="legacy-report-unavailable">Agency fiscal and quarter labels remain blank. Sections that depend on deferred reference tables are unavailable.</p>
+              </>
+            ) : ovwCalendar ? (
+              <p className="hint">The OVW reporting year runs October 1–September 30 and takes the year of its end date. Q1 is October–December, Q2 is January–March, Q3 is April–June, and Q4 is July–September. The app generates monthly date references, including earlier service months needed for yearly counting. Budget and capacity figures require source data.</p>
+            ) : (
+              <p className="legacy-report-unavailable">Sections that require fiscal period, budget or capacity reference data are unavailable. Some original queries accept either a date range or a fiscal year and quarter. Keep those selections consistent when reference data becomes available.</p>
+            )}
+          </details>
+        ) : null}
+
+        {canManage ? (
+          <details className="reporting-disclosure reporting-admin">
+            <summary>Administrator tools</summary>
+            {native ? (
+              <details className="reporting-disclosure">
+                <summary>IT Admin — Native DES DV Counting Setup</summary>
+                <p className="hint">The reporting year resets October 1, when continuing enrollments count again. A first DV Outreach count permits one later transfer count. Shelter transitional stays are combined under their normal program names. TANF comes from the counted enrollment. These settings apply to this preview.</p>
+                <fieldset disabled={selectionDisabled} className="legacy-report-controls">
+                  <legend>Classification and MCBA hours</legend>
+                  <label>
+                    DV Outreach first yearly count
+                    <select value={nativeOptions.outreachCountDate} onChange={event => {
+                      setNativeOptions(current => ({ ...current, outreachCountDate: event.target.value as NativeDesDvOptions['outreachCountDate'] }))
+                      clear()
+                    }}>
+                      <option value="service">First actual Service date (legacy Section F)</option>
+                      <option value="enrollment">Program Enrollment start date</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>
+                      <input type="checkbox" checked={nativeOptions.allowClientTypeFallback} onChange={event => {
+                        setNativeOptions(current => ({ ...current, allowClientTypeFallback: event.target.checked }))
+                        clear()
+                      }} /> Use Enrollment Client Type if Date of Birth is unavailable and flag the fallback
+                    </span>
+                  </label>
+                  <p className="hint">People Served always shows TANF Adult, TANF Child, non-TANF Adult, and non-TANF Child, including zero counts.</p>
+                  <p className="hint">MCBA hours include all DV Outreach services in the selected period, regardless of service category. Missing or invalid minutes are flagged.</p>
+                </fieldset>
+                <button type="button" className="secondary" disabled={selectionDisabled} onClick={() => download(JSON.stringify({ version: 1, report: report.id, nativeOptions, mappings }, null, 2), 'des-dv-native-report-setup.json', 'application/json')}>
+                  Download Native Report Setup
+                </button>
+              </details>
+            ) : null}
+            <details className="reporting-disclosure">
+              <summary>IT Admin — Report Mapping Setup</summary>
+              <p className="hint">Defaults come from current form code and are verified against Dataverse metadata when used. Changes apply to this tab. $id uses the Dataverse GUID for joins. $hours derives hours from minutes. $enrollmentLabel derives the program from a verified parent lookup. Report output shows app Record IDs. The app generates OVW State monthly references. Other agency calendars and budget and capacity reference data remain deferred.</p>
+              <fieldset disabled={selectionDisabled} className="legacy-report-controls">
+                <legend>Current table bindings</legend>
+                <label>
+                  Legacy table
+                  <select value={mappingTable} onChange={event => { setMappingTable(event.target.value); setSchema(null); clear() }}>
+                    {Object.keys(mappings).map(table => <option key={table}>{table}</option>)}
+                  </select>
+                </label>
+                <label>
+                  Current Dataverse table alias
+                  <input value={mappings[mappingTable].alias} onChange={event => {
+                    setMappings(current => ({ ...current, [mappingTable]: { ...current[mappingTable], alias: event.target.value } }))
+                    setSchema(null)
+                    clear()
+                  }} />
+                </label>
+                {(['clientLookup', 'enrollmentLookup', 'householdLookup'] as const).filter(field => field in mappings[mappingTable]).map(field => (
+                  <label key={field}>
+                    {field === 'clientLookup' ? 'Client Profile lookup logical column' : field === 'enrollmentLookup' ? 'Program Enrollment lookup logical column' : 'Household lookup logical column'}
+                    <input value={mappings[mappingTable][field] || ''} onChange={event => {
+                      setMappings(current => ({ ...current, [mappingTable]: { ...current[mappingTable], [field]: event.target.value } }))
+                      clear()
+                    }} />
+                  </label>
+                ))}
+                <button type="button" className="secondary" onClick={() => void inspectSchema()}>{schemaBusy ? 'Reading metadata…' : 'Read Current Columns'}</button>
+                {Object.entries(mappings[mappingTable].fields).map(([legacy, field]) => (
+                  <label key={legacy}>{legacy}<input list="legacy-report-columns" value={field} onChange={event => changeField(legacy, event.target.value)} /></label>
+                ))}
+                <datalist id="legacy-report-columns">
+                  {schema?.Attributes.map(attribute => <option key={attribute.LogicalName} value={attribute.LogicalName}>{attribute.AttributeType}</option>)}
+                </datalist>
+              </fieldset>
+              <button type="button" className="secondary" disabled={selectionDisabled} onClick={() => download(JSON.stringify({ version: 1, mappings }, null, 2), 'compass-report-mappings.json', 'application/json')}>
+                Download Mapping Configuration
+              </button>
+            </details>
+            <details className="reporting-disclosure">
+              <summary>Source SQL and report dependencies</summary>
+              <p className="hint">Compare the original SQL and source tables used by this report.</p>
+              {report.datasets.map(dataset => (
+                <section key={dataset.name}>
+                  <h4>{dataset.name}</h4>
+                  <p className="hint">{plan.datasets[dataset.name].unavailable || `Tables: ${plan.datasets[dataset.name].tables.join(', ')}`}</p>
+                  <pre>{dataset.sourceSql}</pre>
+                </section>
+              ))}
+            </details>
+          </details>
+        ) : null}
+      </div>
+    </article>
+  )
 }

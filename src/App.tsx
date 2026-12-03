@@ -10969,12 +10969,11 @@ useEffect(() => {
             </section>
           </aside>
 
-          <section className="hub-main">
+          <section className={`hub-main${selectedAppNav === 'reports' && selectedReportsPage === 'reporting' ? ' hub-main--reporting' : ''}`}>
             {selectedAppNav === 'home' ? <HomeMessages state={homeMessages} /> : selectedAppNav === 'reports' ? selectedReportsPage === 'reporting' ? (
-              <>
-                <section className="panel spotlight hub-hero"><p className="eyebrow">Reports</p><h2>Reporting</h2><p className="subtitle">Run reports and export results.</p></section>
-                <Suspense fallback={<p className="hint">Loading the report library…</p>}><LegacyReportsPanel canManage={canAccessRoleAdmin && !isUserPreview} canView={canViewReports} /></Suspense>
-              </>
+              <Suspense fallback={<p className="hint">Loading reports…</p>}>
+                <LegacyReportsPanel canManage={canAccessRoleAdmin && !isUserPreview} canView={canViewReports} />
+              </Suspense>
             ) : (
               <>
                 <ImpactManagementPanel

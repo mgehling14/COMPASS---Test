@@ -54,16 +54,18 @@ function panel(native = true) {
     './desBosPlan': { DES_BOS_REPORTS: [], isDesBosReport: () => false, planDesBosReport: () => ({ datasets: {} }) },
     './desBosReport': { runDesBosReport() { throw new Error('Unexpected DES BOS run') } },
     './nativeDesDvPlan': { DEFAULT_NATIVE_DES_DV_OPTIONS: defaultOptions, isNativeDesDvReport: () => native, prepareNativeDesDvReport: (report) => report },
-    './LegacyReports.css': {},
+    './LegacyReports.css': {}, './ReportingWorkspace.css': {},
   }).default
 }
 test('Reporting users can select and run reports, but only admins see mapping/counting/SQL setup', () => {
   for (const native of [true, false]) {
     const Component = panel(native)
     const reader = renderToStaticMarkup(React.createElement(Component, { canView: true, canManage: false }))
-    assert.match(reader, /Choose report and parameters/)
+    assert.match(reader, /aria-label="Report parameters"/)
     assert.match(reader, /View Report/)
-    assert.match(reader, /<article class="panel hub-card legacy-reports"><h3>Report Library<\/h3><p class="hint">Run a quarterly report or choose an existing monthly report from the library\./)
+    assert.match(reader, /<article class="reporting-workspace">/)
+    assert.match(reader, /aria-label="Quarterly report families"/)
+    assert.match(reader, /<summary>Other reports<\/summary>/)
     assert.doesNotMatch(reader, /if \(!canView\) return|Reports require the Reporting or IT Admin role/)
     assert.equal((reader.match(/<article\b/g) || []).length, 1, 'Authorized report page must not contain a nested denial card')
     assert.doesNotMatch(reader, /Report Mapping Setup|Native DES DV Counting Setup|Source SQL and report dependencies/)
@@ -72,7 +74,7 @@ test('Reporting users can select and run reports, but only admins see mapping/co
     assert.doesNotMatch(admin, /if \(!canView\) return|Reports require the Reporting or IT Admin role/)
     if (native) assert.match(admin, /Native DES DV Counting Setup/)
     const denied = renderToStaticMarkup(React.createElement(Component, { canView: false, canManage: false }))
-    assert.doesNotMatch(denied, /Choose report and parameters|View Report/)
+    assert.doesNotMatch(denied, /aria-label="Report parameters"|View Report/)
   }
 })
 

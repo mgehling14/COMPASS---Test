@@ -146,5 +146,5 @@ test('only the retired top prototype is removed; the report library and its DES 
   assert.match(app, /<LegacyReportsPanel/)
   assert.ok(catalog.reports.some((report) => report.id === 'des-dv-monthly-report-exhibit-e-v26-0'))
   const panel = readFileSync(new URL('./reporting/LegacyReportsPanel.tsx', import.meta.url), 'utf8')
-  assert.match(panel, /ovwCalendar \? <p/)
+  assert.match(panel, /ovwCalendar \? \(\s*<p/)
 })
