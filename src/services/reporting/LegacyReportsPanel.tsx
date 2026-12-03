@@ -63,7 +63,7 @@ function defaults(): Record<string, unknown> {
 }
 function download(content: string, name: string, type = 'text/csv;charset=utf-8') { const url = URL.createObjectURL(new Blob([content], { type })), link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
 export default function LegacyReportsPanel({ canView, canManage }: { canView: boolean; canManage: boolean }) {
-  const [selected, setSelected] = useState(quarterlyReports[0]?.id || catalog.reports[0].id), [find, setFind] = useState('')
+  const [selected, setSelected] = useState(quarterlyReports[0]?.id || catalog.reports[0].id)
   const [parameters, setParameters] = useState<Record<string, unknown>>(() => ({ ...defaults(), ...quarterlyDefaults('des-dv') })), [mappings, setMappings] = useState<ReportMappings>(() => structuredClone(DEFAULT_REPORT_MAPPINGS))
   const [result, setResult] = useState<LegacyReportResult | null>(null), [busy, setBusy] = useState(false), [progress, setProgress] = useState(''), [error, setError] = useState('')
   const [mappingTable, setMappingTable] = useState('ProgramEnrollment'), [schema, setSchema] = useState<ReportSchema | null>(null), [schemaBusy, setSchemaBusy] = useState(false)
@@ -79,8 +79,7 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
   const desBos = isDesBosReport(report)
   const native = isNativeDesDvReport(report)
   const ovwCalendar = usesOvwFiscalCalendar(report)
-  const search = find.trim().toLowerCase()
-  const choices = otherReports.filter(entry => entry.title.toLowerCase().includes(search))
+  const choices = [...quarterlyReports, ...otherReports].sort((a, b) => a.title.localeCompare(b.title))
   const currentFiscalYear = new Date().getFullYear() + 1
   const fiscalYears = Array.from(new Set([Number(parameters.Fiscal_Year), ...Array.from({ length: 13 }, (_, index) => currentFiscalYear + 1 - index)])).filter(Number.isInteger).sort((a, b) => b - a)
   const selectionDisabled = busy || schemaBusy
@@ -124,44 +123,13 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
   const family = quarterly ? familyDisplay[quarterly] : null
   return (
     <article className="reporting-workspace">
-      <nav className="reporting-navigation" aria-label="Quarterly report families">
-        <h3 className="reporting-navigation-heading">Reports</h3>
-        <div className="reporting-families">
-          {quarterlyReports.map(entry => {
-            const display = familyDisplay[quarterlyFamily(entry)!]
-            return (
-              <button
-                key={entry.id}
-                type="button"
-                className="reporting-family"
-                title={display.caption}
-                disabled={selectionDisabled}
-                aria-pressed={selected === entry.id}
-                onClick={() => chooseReport(entry.id)}
-              >
-                <span>{display.label}</span>
-              </button>
-            )
-          })}
-        </div>
-        <details className="reporting-library" open={!quarterly}>
-          <summary>Other reports</summary>
-          <fieldset disabled={selectionDisabled} aria-label="Other reports">
-            <label>
-              Find a report
-              <input type="search" value={find} onChange={event => setFind(event.target.value)} />
-            </label>
-            <label>
-              Report
-              <select value={quarterly ? '' : selected} onChange={event => chooseReport(event.target.value)}>
-                {quarterly ? <option value="" disabled>Choose a report</option> : null}
-                {!quarterly && !choices.some(entry => entry.id === selected) ? <option value={selected}>{report.title}</option> : null}
-                {choices.map(entry => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
-              </select>
-            </label>
-            {choices.length === 0 ? <p className="hint">No matching reports.</p> : null}
-          </fieldset>
-        </details>
+      <nav className="reporting-navigation" aria-label="Report selection">
+        <label className="reporting-report-selector">
+          Report
+          <select value={selected} disabled={selectionDisabled} onChange={event => chooseReport(event.target.value)}>
+            {choices.map(entry => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
+          </select>
+        </label>
       </nav>
 
       <div className="reporting-content">

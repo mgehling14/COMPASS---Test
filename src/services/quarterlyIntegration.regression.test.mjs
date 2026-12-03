@@ -262,17 +262,21 @@ test('report navigation denies unauthorized use and routes a Reporting user to t
   assert.match(denied, /Reports require the Reporting or IT Admin role/)
   assert.doesNotMatch(denied, /Quarterly report families|Choose report and parameters|VOCA Quarterly|View Report/)
   const reader = render({ canView: true, canManage: false })
-  const nav = reader.match(/<nav\b[^>]*aria-label="Quarterly report families"[^>]*>[\s\S]*?<\/nav>/)?.[0]
+  const nav = reader.match(/<nav\b[^>]*aria-label="Report selection"[^>]*>[\s\S]*?<\/nav>/)?.[0]
   assert.ok(nav)
-  assert.equal((nav.match(/<button\b/g) || []).length, 5)
-  assert.match(reader, /Clients and direct services/)
+  assert.equal((nav.match(/<select\b/g) || []).length, 1)
+  assert.match(nav, /DES DV Monthly Report/)
+  assert.match(nav, /VOCA Quarterly/)
+  assert.doesNotMatch(nav, /<optgroup|Quarterly reports|Other reports/)
+  assert.match(reader, /VOCA Quarterly/)
   assert.doesNotMatch(reader, /value="voca-quarterly-service-data-v26-0"|value="sage-client-dq-report-v25-0"|Report Mapping Setup/)
   assert.equal(reads, 0, 'rendering access controls never reads report records')
 
   const hooks = hookHarness()
   const DrivenPanel = moduleLoader({ ...setup, react: hooks.react })('LegacyReportsPanel').default
   const props = { canView: true, canManage: false }
-  button(hooks.render(DrivenPanel, props), 'VOCA Quarterly').props.onClick()
+  const navigation = hooks.render(DrivenPanel, props).props.children[0]
+  navigation.props.children.props.children[1].props.onChange({ target: { value: 'voca-quarterly-client-data-v26-0' } })
   button(hooks.render(DrivenPanel, props), 'Run report').props.onClick()
   await setImmediate()
   assert.equal(reads, 1)

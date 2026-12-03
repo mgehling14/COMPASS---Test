@@ -330,3 +330,6 @@
     display: none;
   }
 }
+
+.reporting-workspace .reporting-report-selector { display:grid; gap:0.3125rem; max-width:38rem; font-size:0.875rem; font-weight:600; }
+.reporting-workspace .reporting-report-selector select { width:100%; min-width:0; min-height:2.5rem; padding:0.4375rem 0.5625rem; border:1px solid var(--line); border-radius:7px; background:var(--bg-panel); color:var(--text-main); font:400 0.9375rem var(--body-font); }
