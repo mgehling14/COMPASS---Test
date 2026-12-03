@@ -22,6 +22,7 @@ import { prepareQuarterlyReport, quarterlyFamily, quarterlyPeriod } from './quar
 import { runQuarterlyReport } from './quarterlyReport'
 import QuarterlyReportView from './QuarterlyReportView'
 import type { QuarterlyFamily, QuarterlyPeriod, QuarterlyReportResult } from './quarterlyTypes'
+import ReportRecordDialog, { type ReportRecordAccess } from './ReportRecordDialog'
 import './LegacyReports.css'
 import './ReportingWorkspace.css'
 
@@ -48,13 +49,13 @@ const familyDisplay: Record<QuarterlyFamily, { label: string; caption: string; t
   },
   'program-metrics': {
     label: 'Program Metrics', caption: 'Program activity · July fiscal year',
-    title: 'Program Metrics', description: 'Quarterly and fiscal year-to-date activity for one program.',
+    title: 'Program Metrics', description: 'Quarterly and fiscal year-to-date activity across your selected programs.',
   },
 }
 const periodDate = new Intl.DateTimeFormat('en-US', { month: '2-digit', day: '2-digit', year: 'numeric', timeZone: 'UTC' })
 function quarterlyDefaults(family: QuarterlyFamily): Record<string, unknown> {
   const now = new Date(), startMonth = family === 'program-metrics' ? 6 : 9
-  return { Fiscal_Year: now.getFullYear() + Number(now.getMonth() >= startMonth), Quarter: `Q${Math.floor((now.getMonth() - startMonth + 12) % 12 / 3) + 1}`, Program_Name: 'DVSTOP' }
+  return { Fiscal_Year: now.getFullYear() + Number(now.getMonth() >= startMonth), Quarter: `Q${Math.floor((now.getMonth() - startMonth + 12) % 12 / 3) + 1}`, Program_Name: ['DVSTOP'] }
 }
 function defaults(): Record<string, unknown> {
   const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() - 1, 1), last = new Date(now.getFullYear(), now.getMonth(), 0)
@@ -62,8 +63,10 @@ function defaults(): Record<string, unknown> {
   return { ReportPeriodStart: day(first), ReportPeriodEnd: day(last), ReportMonth: day(first).slice(0, 7), Fiscal_Year: now.getFullYear(), fiscal_year: now.getFullYear(), Quarter: 'Q1', Program_Name: 'DVSTOP' }
 }
 function download(content: string, name: string, type = 'text/csv;charset=utf-8') { const url = URL.createObjectURL(new Blob([content], { type })), link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
-export default function LegacyReportsPanel({ canView, canManage }: { canView: boolean; canManage: boolean }) {
+export default function LegacyReportsPanel({ canView, canManage, recordAccess }: { canView: boolean; canManage: boolean; recordAccess?: (source: string) => ReportRecordAccess | undefined }) {
   const [selected, setSelected] = useState('')
+  const [recordTarget, setRecordTarget] = useState<{ source: string; id: string } | null>(null)
+  const onOpenRecord = (source: string, id: string) => setRecordTarget({ source, id })
   const [parameters, setParameters] = useState<Record<string, unknown>>(() => ({ ...defaults(), ...quarterlyDefaults('des-dv') })), [mappings, setMappings] = useState<ReportMappings>(() => structuredClone(DEFAULT_REPORT_MAPPINGS))
   const [result, setResult] = useState<LegacyReportResult | null>(null), [busy, setBusy] = useState(false), [progress, setProgress] = useState(''), [error, setError] = useState('')
   const [mappingTable, setMappingTable] = useState('ProgramEnrollment'), [schema, setSchema] = useState<ReportSchema | null>(null), [schemaBusy, setSchemaBusy] = useState(false)
@@ -83,6 +86,8 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
   const choices = [...quarterlyReports, ...otherReports].sort((a, b) => a.title.localeCompare(b.title))
   const currentFiscalYear = new Date().getFullYear() + 1
   const fiscalYears = Array.from(new Set([Number(parameters.Fiscal_Year), ...Array.from({ length: 13 }, (_, index) => currentFiscalYear + 1 - index)])).filter(Number.isInteger).sort((a, b) => b - a)
+  const selectedPrograms: string[] = Array.isArray(parameters.Program_Name) ? parameters.Program_Name : []
+  function choosePrograms(programs: string[]) { setParameters(current => ({ ...current, Program_Name: programs })); clear() }
   const selectionDisabled = busy || schemaBusy
   useEffect(() => () => { request.current?.abort(); schemaRequest.current?.abort() }, [])
   useEffect(() => { if (!canView) { request.current?.abort(); schemaRequest.current?.abort(); setResult(null) } }, [canView])
@@ -111,7 +116,7 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
         : await runLegacyReport(report, catalog, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress, canManage ? nativeOptions : DEFAULT_NATIVE_DES_DV_OPTIONS)
       controller.signal.throwIfAborted(); setResult(current)
       const ready = report.datasets.filter((dataset) => current.datasets[dataset.name] && !current.datasets[dataset.name].unavailable).length
-      setProgress(quarterly ? `Report ready in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds. Review data availability and calculation notes before submission.` : `Finished: ${ready} available dataset(s), ${report.datasets.length - ready} unavailable. Review limitations before using the report.`)
+      setProgress(quarterly ? `Report ready in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds. Review data availability and calculation notes before submission.` : `Finished in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds. ${ready} available dataset(s), ${report.datasets.length - ready} unavailable. Review limitations before using the report.`)
     } catch (failure) { if (controller.signal.aborted) setProgress('Cancelled; no partial report retained.'); else setError(String((failure as Error)?.message || failure)) } finally { if (request.current === controller) { request.current = null; setBusy(false) } }
   }
   if (!canView) {
@@ -144,7 +149,24 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
 
         <div className="reporting-filter-bar">
           <fieldset disabled={selectionDisabled} className="reporting-parameters" aria-label="Report parameters">
-            {report.parameters.map(field => (
+            {report.parameters.map(field => quarterly === 'program-metrics' && field.name === 'Program_Name' ? (
+              <div className="reporting-program-picker" key={field.name}>
+                <span id="reporting-program-label">Programs</span>
+                <details onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false }}
+                  onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}>
+                  <summary aria-labelledby="reporting-program-label reporting-program-summary"><span id="reporting-program-summary">{
+                    selectedPrograms.length === field.values.length ? 'All programs' : selectedPrograms.length > 1 ? `${selectedPrograms.length} programs selected` : selectedPrograms[0] || 'Select programs'
+                  }</span></summary>
+                  <div className="reporting-program-options">
+                    <label><input type="checkbox" checked={selectedPrograms.length === field.values.length}
+                      ref={input => { if (input) input.indeterminate = selectedPrograms.length > 0 && selectedPrograms.length < field.values.length }}
+                      onChange={event => choosePrograms(event.target.checked ? field.values.map(option => option.value) : [])} />All programs</label>
+                    {field.values.map(option => <label key={option.value}><input type="checkbox" checked={selectedPrograms.includes(option.value)}
+                      onChange={event => choosePrograms(event.target.checked ? [...selectedPrograms, option.value] : selectedPrograms.filter(program => program !== option.value))} />{option.label}</label>)}
+                  </div>
+                </details>
+              </div>
+            ) : (
               <label key={field.name}>
                 {field.prompt || field.name}
                 {field.name === 'Fiscal_Year' ? (
@@ -185,7 +207,7 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
           ) : null}
 
           <div className="reporting-actions">
-            <button type="button" className="primary" disabled={selectionDisabled} onClick={() => void run()}>
+            <button type="button" className="primary" disabled={selectionDisabled || (quarterly === 'program-metrics' && !selectedPrograms.length)} onClick={() => void run()}>
               {quarterly ? 'Run report' : 'View Report'}
             </button>
             {busy ? <button type="button" className="secondary" onClick={() => request.current?.abort()}>Cancel</button> : null}
@@ -200,7 +222,7 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
         {error ? <p className="error" role="alert">{error}</p> : null}
 
         {result && quarterly && 'quarterly' in result ? (
-          <QuarterlyReportView key={`${selected}-${result.generatedAt}`} result={result as QuarterlyReportResult} />
+          <QuarterlyReportView onOpenRecord={onOpenRecord} key={`${selected}-${result.generatedAt}`} result={result as QuarterlyReportResult} />
         ) : result ? (
           <>
             <section className="legacy-report-validation">
@@ -230,10 +252,10 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
                 </div>
               ))}
             </section>
-            {sasp ? <SaspMuskieReportView result={result} parameters={parameters} expandDetails={expandDetails} />
-              : glendale ? <GlendaleReportView result={result} parameters={parameters} />
-                : desBos ? <DesBosReportView report={report} result={result} parameters={parameters} />
-                  : <LegacyReportView report={report} parameters={parameters} result={result} expandDetails={expandDetails} />}
+            {sasp ? <SaspMuskieReportView onOpenRecord={onOpenRecord} result={result} parameters={parameters} expandDetails={expandDetails} />
+              : glendale ? <GlendaleReportView onOpenRecord={onOpenRecord} result={result} parameters={parameters} />
+                : desBos ? <DesBosReportView onOpenRecord={onOpenRecord} report={report} result={result} parameters={parameters} />
+                  : <LegacyReportView onOpenRecord={onOpenRecord} report={report} parameters={parameters} result={result} expandDetails={expandDetails} />}
           </>
         ) : quarterly && !busy && !error ? (
           <div className="reporting-empty"><p>Choose a period, then run the report to see the results.</p></div>
@@ -358,6 +380,7 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
           </details>
         ) : null}
       </div> : <div className="reporting-content"><header className="reporting-heading"><h2>Reporting</h2><p>Select a report above to choose its parameters and run it.</p></header></div>}
+      {recordTarget && <ReportRecordDialog key={recordTarget.source + recordTarget.id} access={recordAccess?.(recordTarget.source)} id={recordTarget.id} close={() => setRecordTarget(null)} />}
     </article>
   )
 }

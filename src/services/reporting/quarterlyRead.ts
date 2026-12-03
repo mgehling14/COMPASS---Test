@@ -1,3 +1,4 @@
+import { programName } from './quarterlyShared'
 import { reportDate, reportDay } from '../desDvReport'
 import { loadReportSnapshot } from './reportDataverse'
 import type { ReportDateScope, ReportSnapshot } from './reportDataverse'
@@ -23,7 +24,7 @@ export function getQuarterlyReadPlan(family: QuarterlyFamily, period: QuarterlyP
     Services: ['RecordID', 'DateofService', ...(funded ? ['Funder'] : [])],
   } as Record<string, string[]>
   const optionalFields = {
-    Client_Profile: ['dob'],
+    Client_Profile: ['dob', 'first_name', 'last_name'],
     ProgramEnrollment: ['ClientType', 'ProgramType', ...(!funded ? ['Funder'] : [])],
     Services: ['ServiceCategory', 'Minutes', ...(!funded ? ['Funder'] : [])],
   } as Record<string, string[]>
@@ -83,5 +84,5 @@ export function getQuarterlyReadPlan(family: QuarterlyFamily, period: QuarterlyP
 
 export function readQuarterlySnapshot(input: Pick<QuarterlyInput, 'family' | 'period'>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string, percent?: number) => void = () => {}): Promise<ReportSnapshot> {
   const { required, dateScopes, optionalFields } = getQuarterlyReadPlan(input.family, input.period)
-  return loadReportSnapshot(required, mappings, signal, progress, dateScopes, optionalFields)
+  return loadReportSnapshot(required, mappings, signal, progress, dateScopes, optionalFields, input.family === 'des-sv' ? label => programName({ Program: label }) === 'REACH Center' : undefined)
 }

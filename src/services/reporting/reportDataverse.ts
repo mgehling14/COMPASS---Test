@@ -7,7 +7,7 @@ import type { ReportRow } from './reportTypes'
 import { PROFILE_REPORT_EXCLUSION_COLUMN, REPORT_ARCHIVE_COLUMN, profileReportExclusionFilter, profileIsExcludedFromReports, reportArchiveFilter, reportRowIsArchived } from './reportEligibility'
 
 export type ReportSchema = { LogicalName: string; PrimaryIdAttribute: string; Attributes: Array<{ LogicalName: string; AttributeType: string; AttributeTypeName?: { Value: string } }> }
-export type ReportSnapshot = { tables: Record<string, ReportRow[]>; unavailable: Record<string, string>; unavailableFields?: Record<string, string>; displayIds: Record<string, string>; warnings: string[] }
+export type ReportSnapshot = { tables: Record<string, ReportRow[]>; unavailable: Record<string, string>; unavailableFields?: Record<string, string>; recordSources?: Record<string, string>; displayIds: Record<string, string>; warnings: string[] }
 export type ReportDateScope = { startField: string; endField?: string; from?: string; toExclusive: string }
 const dataClient = getClient(dataSourcesInfo as any)
 const organization = () => String(import.meta.env.VITE_DATAVERSE_ORG_URL || 'https://org1f466e4e.crm.dynamics.com').trim().replace(/\/+$/, '')
@@ -20,9 +20,9 @@ const FUNDER_LOOKUP = 'cmps_funder1'
 const FUNDER_REFERENCE = '_cmps_funder1_value'
 const FUNDER_TABLE = 'cmps_funders'
 const payloadRows = (payload: any): ReportRow[] => { const rows = Array.isArray(payload) ? payload : payload?.value; if (!Array.isArray(rows)) throw new Error('Dataverse returned an invalid report page.'); return rows }
-async function read(table: string, parameters: Record<string, unknown>, signal: AbortSignal, override = ''): Promise<any> {
+async function read(table: string, parameters: Record<string, unknown>, signal: AbortSignal, override = '', formattedValues = true): Promise<any> {
   signal.throwIfAborted()
-  const metadata = table.startsWith('EntityDefinitions'), prefer = metadata ? 'odata.include-annotations="*"' : 'odata.maxpagesize=1000,odata.include-annotations="OData.Community.Display.V1.FormattedValue"'
+  const metadata = table.startsWith('EntityDefinitions'), prefer = metadata ? 'odata.include-annotations="*"' : formattedValues ? 'odata.maxpagesize=5000,odata.include-annotations="OData.Community.Display.V1.FormattedValue"' : 'odata.maxpagesize=5000'
   if (!local()) {
     const token = getAuthToken(), response = await dataClient.executeAsync<any, any>({ connectorOperation: { tableName: 'commondataserviceforapps', operationName: parameters.next ? 'GetNextPageWithOrganization' : 'ListRecordsWithOrganization', parameters: { organization: organization(), entityName: table, accept: 'application/json', prefer, ...parameters, ...(token ? { token } : {}) } } } as any)
     signal.throwIfAborted()
@@ -88,6 +88,26 @@ async function choices(schema: ReportSchema, fields: string[], signal: AbortSign
   }
   return options
 }
+// A missing relationship or choice definition falls back to the full authorized read.
+async function enrollmentProgramFilter(schema: ReportSchema, lookup: string, enrollment: ReportSchema, field: string, accepts: (label: string) => boolean, signal: AbortSignal): Promise<string> {
+  if (enrollment.Attributes.find(a => a.LogicalName === field)?.AttributeType !== 'Picklist') return ''
+  try {
+    const [relationships, labels] = await Promise.all([
+      read(`EntityDefinitions(LogicalName='${schema.LogicalName}')/ManyToOneRelationships`, { '$filter': `ReferencingAttribute eq '${lookup}' and ReferencedEntity eq '${enrollment.LogicalName}'`, '$select': 'ReferencingEntityNavigationPropertyName' }, signal),
+      choices(enrollment, [field], signal),
+    ])
+    const relationshipsFound = payloadRows(relationships)
+    const navigation = String(relationshipsFound[0]?.ReferencingEntityNavigationPropertyName || '')
+    if (relationshipsFound.length !== 1 || !IDENTIFIER.test(navigation)) return ''
+    const codes = Object.entries(labels[field] || {}).filter(([, label]) => accepts(legacyLabel(label))).map(([code]) => code)
+    if (!codes.length || codes.some(code => !/^-?\d+$/.test(code))) return ''
+    // Retain unlinked records for the report's missing-link diagnostics.
+    return `(_${lookup}_value eq null or ${navigation}/${field} eq null or ${codes.map(code => `${navigation}/${field} eq ${code}`).join(' or ')})`
+  } catch {
+    signal.throwIfAborted()
+    return ''
+  }
+}
 function mappedValue(row: ReportRow, field: string, schema: ReportSchema, labels: Record<string, Record<string, string>>, preserveTime = false, funderLabels?: Map<string, string> | string): unknown {
   const attribute = schema.Attributes.find((column) => column.LogicalName === field)!
   const rawField = attribute.AttributeType === 'Lookup' ? `_${field}_value` : field
@@ -119,7 +139,7 @@ function mappedValue(row: ReportRow, field: string, schema: ReportSchema, labels
   if (attribute.AttributeType === 'DateTime') { const value = String(raw).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0001')) throw new Error(`Invalid source date in ${field}.`); return preserveTime ? String(raw) : value }
   return typeof raw === 'string' ? legacyLabel(raw) : raw
 }
-export async function loadReportSnapshot(required: Record<string, string[]>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string, percent?: number) => void, dateScopes: Record<string, ReportDateScope> = {}, optionalFields: Record<string, string[]> = {}): Promise<ReportSnapshot> {
+export async function loadReportSnapshot(required: Record<string, string[]>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string, percent?: number) => void, dateScopes: Record<string, ReportDateScope> = {}, optionalFields: Record<string, string[]> = {}, acceptsServiceProgram?: (program: string) => boolean): Promise<ReportSnapshot> {
   const result: ReportSnapshot = { tables: {}, unavailable: {}, displayIds: {}, warnings: [] }, rawTables: Record<string, { rows: ReportRow[]; schema: ReportSchema; clientLookup?: string }> = {}
   // These are relationship adapters, not actual legacy Dataverse tables.
   const names = Object.keys(required).filter((name) => !['documents', 'Links', 'HouseholdLinks', 'Ref_Dates', 'Ref_ShelterCapacity'].includes(name))
@@ -144,6 +164,7 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
   }
   const priority = (name: string) => name === 'Client_Profile' ? 0 : name === 'ProgramEnrollment' ? 1 : name === 'Household' ? 2 : 3
   names.sort((a, b) => priority(a) - priority(b))
+  const pendingTables = new Map<string, Promise<void>>()
   let completed = 0
   progress('Preparing report sources…', 0)
   async function readTable(name: string): Promise<void> {
@@ -183,7 +204,6 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
       if (clientLookup) await verifyLookup(schema, clientLookup, mappings.Client_Profile.alias)
       if (mapping.enrollmentLookup) await verifyLookup(schema, mapping.enrollmentLookup, mappings.ProgramEnrollment.alias)
       if (mapping.householdLookup) await verifyLookup(schema, mapping.householdLookup, mappings.Household.alias)
-      for (const parent of [clientLookup ? 'Client_Profile' : '', mapping.enrollmentLookup ? 'ProgramEnrollment' : '', mapping.householdLookup ? 'Household' : ''].filter(Boolean)) if (result.unavailable[parent]) throw new Error(`Cannot verify linked ${parent} report eligibility: ${result.unavailable[parent]}`)
       const requiredColumns = [...new Set([...wanted].flatMap(legacy => {
         const field = mappingField(mapping, legacy)
         return field === '$funder' ? funderSourceColumns(schema) : field.startsWith('$') ? [] : [field]
@@ -237,8 +257,25 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
         filters.push(`(${start} eq null or ${start} lt ${scope.toExclusive}T00:00:00Z)`)
         if (scope.from) filters.push(end ? `(${end} eq null or ${end} ge ${scope.from}T00:00:00Z)` : `(${start} eq null or ${start} ge ${scope.from}T00:00:00Z)`)
       }
+      if (name === 'Services' && mapping.enrollmentLookup && acceptsServiceProgram) {
+        const parent = mappings.ProgramEnrollment
+        const filter = await enrollmentProgramFilter(schema, mapping.enrollmentLookup, await readSchema(parent.alias), mappingField(parent, 'Program'), acceptsServiceProgram, signal)
+        if (filter) filters.push(filter)
+      }
+      // Request annotations only when a displayed field actually needs a formatted label.
+      const formattedValues = [...requiredColumns, ...[...optionalColumns.values()].flat()].some(field => {
+        const attr = schema.Attributes.find(column => column.LogicalName === field)
+        return attr?.AttributeType === 'Lookup' || (!labels[field] && (attr?.AttributeType === 'Picklist' || attr?.AttributeTypeName?.Value === 'MultiSelectPicklistType'))
+      })
       let count = 0
-      const records = await readDataverseRecordPages(organization(), mapping.alias, { '$select': [...new Set([schema.PrimaryIdAttribute, ...selects])].join(','), '$orderby': `${schema.PrimaryIdAttribute} asc`, ...(filters.length ? { '$filter': filters.join(' and ') } : {}) }, !local(), async (parameters, url) => { const page = await read(mapping.alias, parameters, signal, url); count += payloadRows(page).length; progress(`${name}: ${count.toLocaleString()} records read…`); return page })
+      const records = await readDataverseRecordPages(organization(), mapping.alias, { '$select': [...new Set([schema.PrimaryIdAttribute, ...selects])].join(','), '$orderby': `${schema.PrimaryIdAttribute} asc`, ...(filters.length ? { '$filter': filters.join(' and ') } : {}) }, !local(), async (parameters, url) => { const page = await read(mapping.alias, parameters, signal, url, formattedValues); count += payloadRows(page).length; progress(`${name}: ${count.toLocaleString()} records read…`); return page })
+      // Source reads overlap; no row can enter a report until its linked parents
+      // have finished eligibility checks under this user's Dataverse access.
+      for (const parent of [clientLookup ? 'Client_Profile' : '', mapping.enrollmentLookup ? 'ProgramEnrollment' : '', mapping.householdLookup ? 'Household' : ''].filter(Boolean)) {
+        if (priority(parent) < priority(name)) await pendingTables.get(parent)
+        signal.throwIfAborted()
+        if (result.unavailable[parent]) throw new Error(`Cannot verify linked ${parent} report eligibility: ${result.unavailable[parent]}`)
+      }
       const seen = new Set<string>()
       for (const row of records) { const id = cleanGuid(row[schema.PrimaryIdAttribute]); if (!GUID.test(id) || seen.has(id)) throw new Error(`${name} returned an invalid or repeated row; stopped instead of changing report counts.`); seen.add(id) }
       let archived = 0, excludedParent = 0, excludedProfile = 0, conflictingParents = 0
@@ -269,10 +306,10 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
       const parents = new Map((result.tables.ProgramEnrollment || []).map((row) => [row.RecordID, row]))
       const output: ReportRow[] = []
       let funderFallbacks = 0
+      const outputFields = [...wanted].map(legacy => ({ legacy, field: mappingField(mapping, legacy) }))
       for (const raw of eligible) {
         const row: ReportRow = {}
-        for (const legacy of wanted) {
-          const field = mappingField(mapping, legacy)
+        for (const { legacy, field } of outputFields) {
           if (field === '$id') row[legacy] = cleanGuid(raw[schema.PrimaryIdAttribute])
           else if (field === '$hours') row[legacy] = raw.cmps_minutes === null || raw.cmps_minutes === undefined ? null : Number(raw.cmps_minutes) / 60
           else if (field === '$enrollmentLabel') { const parent = parents.get(cleanGuid(raw[`_${mapping.enrollmentLookup}_value`])); row[legacy] = parent?.Program ? `${parent.Program} | ${result.displayIds[String(parent.RecordID)]}` : null }
@@ -301,7 +338,12 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
       result.tables[name] = output
       rawTables[name] = { rows: eligible, schema, clientLookup }
       eligibleIds[name] = new Set(eligible.map((row) => cleanGuid(row[schema.PrimaryIdAttribute])))
-      for (const row of eligible) result.displayIds[cleanGuid(row[schema.PrimaryIdAttribute])] = String(row.cmps_recordid || row[schema.PrimaryIdAttribute])
+      const sources = result.recordSources ??= {}
+      for (const row of eligible) {
+        const id = cleanGuid(row[schema.PrimaryIdAttribute])
+        result.displayIds[id] = String(row.cmps_recordid || row[schema.PrimaryIdAttribute])
+        sources[id] = name
+      }
       if (archived) warnings.push(`${name}: ${archived.toLocaleString()} archived records excluded defensively from returned pages.`)
       if (excludedProfile) warnings.push(`Client Profile: ${excludedProfile.toLocaleString()} records marked Exclude from reports = Yes removed, along with their linked records.`)
       if (excludedParent) warnings.push(`${name}: ${excludedParent.toLocaleString()} records excluded because a linked Client Profile or Program Enrollment is archived, missing or ineligible. They are not treated as anonymous/unlinked records.`)
@@ -311,11 +353,17 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
     completed++
     progress(`Prepared ${completed} of ${names.length} report sources…`, Math.round(completed / names.length * 85))
   }
-  // Parent eligibility is complete before independent child reads start.
-  for (const name of names.filter(name => priority(name) < 3)) await readTable(name)
-  const children = names.filter(name => priority(name) === 3)
-  // deferred(more than four independent sources, retain bounded connector pressure)
-  for (let start = 0; start < children.length; start += 4) await Promise.all(children.slice(start, start + 4).map(readTable))
+  // Start parents first so children can await them without occupying every worker.
+  let nextTable = 0
+  async function readNextTables() {
+    while (nextTable < names.length) {
+      const name = names[nextTable++]
+      const pending = readTable(name)
+      pendingTables.set(name, pending)
+      await pending
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, names.length) }, readNextTables))
   signal.throwIfAborted()
   for (const name of names) result.warnings.push(...tableWarnings[name])
   const documents: ReportRow[] = [], links: ReportRow[] = [], householdLinks: ReportRow[] = []

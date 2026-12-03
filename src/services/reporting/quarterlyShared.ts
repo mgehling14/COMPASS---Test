@@ -105,6 +105,16 @@ export function buildQuarterlyContext(input: QuarterlyInput): QuarterlyContext {
   return context
 }
 
+// Enrich only the visible page using relationships already checked for this run.
+export function quarterlyRecordContext(input: QuarterlyInput, row: ReportRow): ReportRow {
+  const { clients, enrollments } = buildQuarterlyContext(input)
+  const client = clients.get(String(row.ClientGUID)), enrollment = enrollments.get(String(row.EnrollmentGUID))
+  return {
+    ClientName: [text(client, 'first_name'), text(client, 'last_name')].filter(Boolean).join(' '),
+    DateOfBirth: text(client, 'dob'), ProgramStart: text(enrollment, 'ServiceStartDate'), ProgramEnd: text(enrollment, 'ServiceEndDate'),
+  }
+}
+
 const DATE_FIELDS: Record<string, string> = {
   ProgramEnrollment: 'ServiceStartDate', Services: 'DateofService', BedEnrollment: 'CheckInDate',
   Helpline: 'DateOfContact', ShelterScreening: 'ScreenDate', Event: 'EventDate', VOCAForm: 'CreationDate',

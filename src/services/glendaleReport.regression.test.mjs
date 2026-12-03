@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
@@ -312,7 +313,7 @@ test('approved Glendale release supports Reporting users with default mappings b
   const state = [], calls = []; let cursor = 0
   const fakeReact = { useState(initial) { const at = cursor++; if (!(at in state)) state[at] = typeof initial === 'function' ? initial() : initial; return [state[at], (value) => { state[at] = typeof value === 'function' ? value(state[at]) : value }] }, useMemo: (fn) => fn(), useRef: (value) => ({ current: value }), useEffect() {} }
   const expected = { datasets: Object.fromEntries(plan.GLENDALE_SECTIONS.map((section) => [section.name, { rows: [] }])), warnings: [], generatedAt: '', displayIds: {} }, stubView = () => null
-  const local = loader({ react: fakeReact, './reportDataverse': { readReportSchema() { throw new Error('No metadata reads during render') } }, './runLegacyReport': { runLegacyReport() { throw new Error('Glendale must use its native runner') } }, './LegacyReportView': { default: () => null }, './SaspMuskieReportView': { default: () => null }, './saspMuskieReport': { runSaspMuskieReport() { throw new Error('Unexpected SASP run') } }, './glendaleReport': { runGlendaleReport: async (...args) => { calls.push(args); return expected } }, './GlendaleReportView': { default: stubView } })
+  const local = loader({ react: fakeReact, './quarterlyReport': { runQuarterlyReport() { throw new Error('Unexpected quarterly run') } }, './QuarterlyReportView': { default: () => null }, './reportDataverse': { readReportSchema() { throw new Error('No metadata reads during render') } }, './runLegacyReport': { runLegacyReport() { throw new Error('Glendale must use its native runner') } }, './LegacyReportView': { default: () => null }, './SaspMuskieReportView': { default: () => null }, './saspMuskieReport': { runSaspMuskieReport() { throw new Error('Unexpected SASP run') } }, './glendaleReport': { runGlendaleReport: async (...args) => { calls.push(args); return expected } }, './GlendaleReportView': { default: stubView } })
   const Panel = local('LegacyReportsPanel').default
   function render(canView = true, canManage = false) { cursor = 0; return Panel({ canView, canManage }) }
   function descendants(tree, type) { if (Array.isArray(tree)) return tree.flatMap((entry) => descendants(entry, type)); if (!tree || typeof tree !== 'object') return []; return [...(tree.type === type ? [tree] : []), ...descendants(tree.props?.children, type)] }
@@ -328,8 +329,29 @@ test('approved Glendale release supports Reporting users with default mappings b
   assert.equal(descendants(tree, stubView)[0].props.result, expected)
   assert.equal(descendants(render(false), 'button').length, 0)
   assert.doesNotThrow(() => render(true, true), 'Admin dependency view must include every Glendale dataset')
-  const live = readFileSync(new URL('../../../../liveapps/COMPASS/src/services/reporting/LegacyReportsPanel.tsx', import.meta.url), 'utf8')
+})
+const liveSelector = process.env.COMPASS_LIVE_CHECKOUT
+  ? resolve(process.env.COMPASS_LIVE_CHECKOUT, 'src/services/reporting/LegacyReportsPanel.tsx')
+  : new URL('../../../../liveapps/COMPASS/src/services/reporting/LegacyReportsPanel.tsx', import.meta.url)
+test('independent live checkout retains its released glendaleReport selector', {skip: !existsSync(liveSelector) && 'Set COMPASS_LIVE_CHECKOUT to verify the independent live checkout'}, () => {
+  const live = readFileSync(liveSelector, 'utf8')
   assert.match(live, /GLENDALE_REPORT/)
   assert.match(live, /GlendaleReportView/)
   assert.match(live, /runGlendaleReport/)
+})
+
+test('every Glendale numeric cell traces exactly its person, household or bed-night contribution', async () => {
+  const f = fixture(), head = f.client({ race: 'White' }), child = f.client({ race: 'Asian' }), unrelated = f.client()
+  f.household([[head], [child]])
+  const pe = f.enrollment(head)
+  f.enrollment(child, { ServiceStartDate: '2026-08-10' }); f.enrollment(unrelated, { Program: 'DVSTOP' })
+  f.bed(pe, '2026-07-30', '2026-08-03')
+  const result = await f.run('2026-07-01', '2026-08-31')
+  for (const section of plan.GLENDALE_SECTIONS) for (const row of result.datasets[section.name].rows) {
+    for (const [field, value] of Object.entries(row)) if (typeof value === 'number') {
+      const contributors = result.cellEvidence(section.name, row, field)
+      assert.equal(contributors.reduce((sum, r) => sum + r.Contribution, 0), value, section.name + ' ' + row.Category + ' ' + field)
+      assert.ok(contributors.every(r => r.ClientID !== unrelated && r.EnrollmentID))
+    }
+  }
 })

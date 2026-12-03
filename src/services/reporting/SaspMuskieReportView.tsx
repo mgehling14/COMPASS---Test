@@ -1,5 +1,7 @@
 import { reportDateDisplay } from './reportDateDisplay'
 import { useState } from 'react'
+import { useReportCellEvidence } from './useReportCellEvidence'
+import type { OpenReportRecord } from './ReportRowsDialog'
 import { downloadSaspSection } from './saspMuskieExport'
 import SaspMuskieDemographics from './SaspMuskieDemographics'
 import { SASP_MUSKIE_SECTIONS, saspCell } from './saspMuskiePlan'
@@ -14,8 +16,9 @@ function periodGroups(rows: ReportRow[]) {
   }
   return groups
 }
-export default function SaspMuskieReportView({ result, parameters }: { result: LegacyReportResult; parameters: Record<string, unknown>; expandDetails?: boolean }) {
+export default function SaspMuskieReportView({ result, parameters, onOpenRecord }: { onOpenRecord?: OpenReportRecord; result: LegacyReportResult; parameters: Record<string, unknown>; expandDetails?: boolean }) {
   const [error, setError] = useState('')
+  const evidence = useReportCellEvidence(result, onOpenRecord)
   const start = String(parameters.ReportPeriodStart || ''), end = String(parameters.ReportPeriodEnd || '')
   return <div className="legacy-report-output sasp-muskie-output">
     <h3>SASP MUSKIE Report — REACH Center</h3>
@@ -38,7 +41,7 @@ export default function SaspMuskieReportView({ result, parameters }: { result: L
           <h5 className="sasp-muskie-section-heading">{section.title}</h5><p className="hint">{section.description}</p>
           <div className="legacy-report-actions"><button type="button" className="secondary" aria-label={`Download ${frequency} ${section.title} CSV`} disabled={!!unavailable} onClick={() => download('csv')}>Download section CSV</button><button type="button" className="secondary" aria-label={`Download ${frequency} ${section.title} Word`} disabled={!!unavailable} onClick={() => download('word')}>Download section Word</button></div>
           {unavailable ? <p className="legacy-report-unavailable">{dataset?.unavailable || `No ${frequency.toLowerCase()} period data was returned for this section.`} No zero count has been substituted.</p> : [...periodGroups(periodRows).entries()].map(([period, rows]) => <div className="sasp-muskie-period" key={period}>
-            {section.name === 'SASP_ClientsServed' ? <SaspMuskieDemographics rows={rows} /> : <div className="legacy-report-scroll"><table className="sasp-muskie-table"><caption>{period} · {reportDateDisplay(rows[0].PeriodStart)} through {reportDateDisplay(rows[0].PeriodEnd)}</caption><thead><tr>{section.columns.filter((column) => !column.startsWith('Period')).map((column) => <th scope="col" key={column}>{column.replace(/([a-z])([A-Z])/g, '$1 $2')}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={index} className={row.IsTotal ? 'sasp-muskie-total' : undefined}>{section.columns.filter((column) => !column.startsWith('Period')).map((column) => <td key={column} className={typeof row[column] === 'number' ? 'sasp-muskie-number' : undefined}>{typeof row[column] === 'number' && column === 'KnownHours' ? Number(row[column]).toLocaleString('en-US', { maximumFractionDigits: 2 }) : reportDateDisplay(saspCell(row, column))}</td>)}</tr>)}</tbody></table></div>}
+            {section.name === 'SASP_ClientsServed' ? <SaspMuskieDemographics rows={rows} count={row => evidence.value(section.name, row, 'Clients', saspCell(row, 'Clients'))} /> : <div className="legacy-report-scroll"><table className="sasp-muskie-table"><caption>{period} · {reportDateDisplay(rows[0].PeriodStart)} through {reportDateDisplay(rows[0].PeriodEnd)}</caption><thead><tr>{section.columns.filter((column) => !column.startsWith('Period')).map((column) => <th scope="col" key={column}>{column.replace(/([a-z])([A-Z])/g, '$1 $2')}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={index} className={row.IsTotal ? 'sasp-muskie-total' : undefined}>{section.columns.filter((column) => !column.startsWith('Period')).map((column) => <td key={column} className={typeof row[column] === 'number' ? 'sasp-muskie-number' : undefined}>{evidence.value(section.name, row, column, typeof row[column] === 'number' && column === 'KnownHours' ? Number(row[column]).toLocaleString('en-US', { maximumFractionDigits: 2 }) : reportDateDisplay(saspCell(row, column)))}</td>)}</tr>)}</tbody></table></div>}
           </div>)}
         </section>
       })}
@@ -49,5 +52,6 @@ export default function SaspMuskieReportView({ result, parameters }: { result: L
       <div className="legacy-report-actions">{(['csv', 'word'] as const).map((format) => <button type="button" className="secondary" key={format} disabled={!result.datasets[SASP_REFERENCE_CHECKLIST.name]?.rows} onClick={() => { try { setError(''); downloadSaspSection(SASP_REFERENCE_CHECKLIST.name, result.datasets[SASP_REFERENCE_CHECKLIST.name], start, end, format) } catch (failure) { setError(String((failure as Error)?.message || failure)) } }}>Download checklist {format === 'word' ? 'Word' : 'CSV'}</button>)}</div>
       <div className="legacy-report-scroll"><table className="sasp-muskie-table"><thead><tr><th scope="col">Reference area</th><th scope="col">Status</th><th scope="col">Next step / limitation</th></tr></thead><tbody>{result.datasets[SASP_REFERENCE_CHECKLIST.name]?.rows?.map((row, index) => <tr key={index}><td>{saspCell(row, 'ReferenceArea')}</td><td>{saspCell(row, 'Status')}</td><td>{saspCell(row, 'NextStep')}</td></tr>)}</tbody></table></div>
     </section>
+    {evidence.dialog}
   </div>
 }

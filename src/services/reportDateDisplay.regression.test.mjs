@@ -25,7 +25,7 @@ test('report date display pads dates and preserves date-only days without timezo
 })
 test('quarterly report period and table dates use MM/DD/YYYY while input remains ISO', () => {
   const View = compile('QuarterlyReportView.tsx', {
-    react: React, 'react/jsx-runtime': jsx, './reportDateDisplay': dates,
+    react: React, 'react/jsx-runtime': jsx, './quarterlyEvidence': {}, './QuarterlyEvidenceTable': {}, './reportDateDisplay': dates,
     '../desDvReport': { reportCsv: () => '' }, './quarterlyReport': { quarterlySummaryRows: () => [] }, './QuarterlyReports.css': {},
   }).default
   const result = { generatedAt: '2026-12-02T20:00:00Z', displayIds: {}, warnings: [], datasets: {}, quarterly: {

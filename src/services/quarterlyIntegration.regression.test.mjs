@@ -126,7 +126,7 @@ test('the native quarterly result dispatches five families on a shared linked sn
   assert.equal(metric(voca, 'VOCA-funded service records'), 2)
   assert.ok(voca.quarterly.downloads.some(download => download.rows.some(row => row.SourceID === funded && row.SourceRecordID === snapshot.displayIds[funded])))
   assert.deepEqual(program.datasets['program-clients'].rows.map(({ Clients }) => Clients), [1, 2], 'July-YTD counts the earlier Faith House client')
-  assert.equal(program.quarterly.downloads.length, 0)
+  assert.ok(program.quarterly.metrics.every(item => program.quarterly.downloads.some(list => list.id === item.download)))
   assert.ok(program.warnings.includes('Synthetic snapshot warning'))
 })
 
@@ -189,7 +189,7 @@ test('Program Metrics offers summary export, while VOCA disables only unavailabl
   const metrics = render(program)
   assert.match(metrics, /Program Metrics · DV and SV · FY2026 Q2/)
   assert.match(metrics, /Export report CSV/)
-  assert.doesNotMatch(metrics, /Counted-row downloads|Actual contributing records|View contributing rows/)
+  assert.ok(program.quarterly.downloads.some(list => list.rows.length && !list.unavailable))
   const funded = render(voca)
   assert.match(funded, /Direct services/)
   assert.match(funded, /Counted-row downloads/)
@@ -356,4 +356,73 @@ test('cancelling a report removes its progress indicator and retains no partial 
   const html = renderToStaticMarkup(hooks.render(Panel, props))
   assert.match(html, /Cancelled; no partial report retained/)
   assert.doesNotMatch(html, /class="reporting-progress"|quarterly-output/)
+})
+
+test('Program Metrics accepts a subset or all programs with one snapshot and blocks an empty selection', async () => {
+  const {snapshot} = fixture()
+  let reads = 0
+  const hooks = hookHarness(), props = { canView: true, canManage: false }
+  const Panel = moduleLoader({react: hooks.react, readSnapshot: async () => { reads++; return snapshot }})('LegacyReportsPanel').default
+  const view = () => hooks.render(Panel, props)
+  view().props.children[0].props.children.props.children[1].props.onChange({target: {value: 'program-metrics-dv-and-sv-v26-0'}})
+  function checkbox(tree, label) {
+    if (!React.isValidElement(tree)) return
+    const children = React.Children.toArray(tree.props.children)
+    if (tree.type === 'label' && children.includes(label)) return children.find(child => child.type === 'input')
+    return children.map(child => checkbox(child, label)).find(Boolean)
+  }
+  checkbox(view(), 'Faith House').props.onChange({target: {checked: true}})
+  button(view(), 'Run report').props.onClick()
+  await setImmediate()
+  assert.match(renderToStaticMarkup(view()), /DVSTOP, Faith House/)
+  checkbox(view(), 'All programs').props.onChange({target: {checked: true}})
+  button(view(), 'Run report').props.onClick()
+  await setImmediate()
+  assert.match(renderToStaticMarkup(view()), / · All programs</)
+  assert.equal(reads, 2)
+  checkbox(view(), 'All programs').props.onChange({target: {checked: false}})
+  assert.equal(button(view(), 'Run report').props.disabled, true)
+})
+
+test('every quarterly number reconciles to its scoped evidence, including zero cells', async () => {
+  const { metricEvidence, sectionEvidence } = load('quarterlyEvidence')
+  for (const family of ['des-dv', 'des-sv', 'sage', 'voca', 'program-metrics']) {
+    const { snapshot } = fixture()
+    const { quarterly } = await calculate(family, snapshot)
+    function reconcile(download, value, label) {
+      assert.ok(download, label)
+      const total = download.rows.reduce((sum, r) => sum + Number(r.Contribution || 0), 0)
+      const denominator = Number(download.rows[0]?.DistinctExitingClients || 1)
+      assert.ok(Math.abs(total / denominator - value) < 1e-9, `${label}: evidence ${total / denominator} != shown ${value}`)
+    }
+    for (const metric of quarterly.metrics) if (metric.value != null) reconcile(metricEvidence(quarterly, metric), metric.value, family + ' ' + metric.label)
+    for (const section of quarterly.sections) for (const row of section.rows) for (const col of section.columns) {
+      if (col.numeric && typeof row[col.key] === 'number') reconcile(sectionEvidence(quarterly, section, row, col.key), row[col.key], [family, section.id, row.Program, col.key].join(' '))
+    }
+  }
+})
+
+test('quarterly detail displays readable columns and opens verified source IDs', () => {
+  const hooks = hookHarness()
+  const Table = moduleLoader({ react: hooks.react })('QuarterlyEvidenceTable').QuarterlyEvidenceTable
+  const opened = []
+  const detail = { rows: [{ ClientGUID: 'client-id', ClientRecordID: 'CP-01', EnrollmentGUID: 'enrollment-id', Program: 'Faith House', SourceID: 'source-id', SourceType: 'Services', SourceRecordID: 'SV-02', QualifyingDate: '2026-02-03', Contribution: 1, CountKey: 'internal key' }] }
+  const result = { recordContext: () => ({ ClientName: 'Synthetic person', DateOfBirth: '1990-01-02', ProgramStart: '2025-10-01' }) }
+  const table = hooks.render(Table, { detail, result, onOpenRecord: (source, id) => opened.push([source, id]) })
+  const html = renderToStaticMarkup(table)
+  assert.match(html, /Client name/)
+  assert.match(html, /Synthetic person/)
+  assert.match(html, /01\/02\/1990/)
+  assert.doesNotMatch(html, /internal key|ClientGUID|CountKey|PeriodStart/)
+  for (const label of ['CP-01', 'Faith House', 'SV-02', '02/03/2026']) button(table, label).props.onClick()
+  assert.deepEqual(opened, [['Client_Profile', 'client-id'], ['ProgramEnrollment', 'enrollment-id'], ['Services', 'source-id'], ['Services', 'source-id']])
+})
+
+test('legacy record links use the eligible source table for ambiguous identifiers', () => {
+  const { reportRecordTarget } = load('reportRecordTarget')
+  const id = '81234567-1234-4567-8910-000000000001'
+  assert.equal(reportRecordTarget('T2_RecordID', id), undefined)
+  assert.deepEqual(reportRecordTarget('T2_RecordID', id, { [id]: 'BedEnrollment' }), { source: 'BedEnrollment', id })
+  assert.deepEqual(reportRecordTarget('Client_ProfileID', id), { source: 'Client_Profile', id })
+  assert.equal(reportRecordTarget('svcs_RecordID', 'record unavailable'), undefined)
 })

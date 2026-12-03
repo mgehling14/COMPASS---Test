@@ -345,3 +345,45 @@
 @keyframes report-progress { from { background-position:100% 0; } to { background-position:-100% 0; } }
 @media (prefers-reduced-motion:reduce) { .reporting-workspace .reporting-progress progress { animation:none; } .reporting-workspace .reporting-progress progress::-webkit-progress-value { transition:none; } }
 @media print { .reporting-progress { display:none; } }
+
+.reporting-program-picker {
+  display: grid;
+  align-content: start;
+  gap: 0.3125rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.reporting-program-picker details { position: relative; }
+.reporting-program-picker summary {
+  min-width: 10.5rem;
+  padding: 0.55rem 0.65rem;
+  min-height: 2.5rem;
+  border: 1px solid var(--report-control-line);
+  border-radius: 7px;
+  background: var(--report-surface);
+  font-weight: 400;
+  cursor: pointer;
+}
+.reporting-program-options {
+  position: absolute;
+  z-index: 3;
+  inset-inline-start: 0;
+  min-width: max-content;
+  padding: 0.4rem;
+  border: 1px solid var(--report-control-line);
+  border-radius: 7px;
+  background: var(--report-surface);
+  box-shadow: 0 5px 18px #0002;
+}
+.reporting-workspace .reporting-parameters .reporting-program-options label {
+  display: flex;
+  align-items: center;
+  padding: 0.35rem;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.report-record-dialog { width: min(62rem, 92vw); max-height: 84vh; border: 1px solid var(--line); border-radius: 12px; color: var(--text-main); background: var(--bg-panel); }
+.report-record-dialog::backdrop { background: rgb(20 41 29 / 42%); }
+.report-record-dialog > header { position: sticky; top: -1em; z-index: 1; display: flex; gap: 1em; justify-content: space-between; align-items: center; padding: .5em 0; background: var(--bg-panel); }
+.report-value-link, .report-record-dialog .link-button { padding: 0; border: 0; background: none; color: var(--accent-strong); font: inherit; text-decoration: underline; text-underline-offset: .17em; cursor: pointer; }

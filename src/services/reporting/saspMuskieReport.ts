@@ -2,7 +2,7 @@ import { reportDate, reportDay, validateReportPeriod } from '../desDvReport'
 import { loadReportSnapshot, type ReportSnapshot } from './reportDataverse'
 import { profileIsExcludedFromReports, reportRowIsArchived } from './reportEligibility'
 import { SASP_AUDIT_DATASET, SASP_MUSKIE_REQUIREMENTS, SASP_MUSKIE_OPTIONAL_FIELDS, SASP_MUSKIE_SECTIONS } from './saspMuskiePlan'
-import { saspSupplementRows, SASP_REFERENCE_CHECKLIST, SASP_REFERENCE_COVERAGE, type SaspQualifiedService } from './saspMuskieSupplement'
+import { saspRecordedValues, saspSupplementRows, SASP_REFERENCE_CHECKLIST, SASP_REFERENCE_COVERAGE, type SaspQualifiedService } from './saspMuskieSupplement'
 import type { ReportMappings } from './reportMappings'
 import type { LegacyReportResult, ReportRow } from './reportTypes'
 
@@ -157,6 +157,55 @@ export async function calculateSaspMuskieReport(snapshot: ReportSnapshot, start:
       if (dataset.unavailable) result.datasets[name] = dataset
       else if (!result.datasets[name]?.unavailable) (result.datasets[name] ||= { rows: [] }).rows!.push(...dataset.rows!)
     }
+  }
+  result.cellEvidence = (dataset, row, column) => {
+    const period = periods.find(p => p.Period === row.Period && p.PeriodType === row.PeriodType)
+    if (!period) return []
+    const matched = buckets.get(period.key)!
+    const evidence = (entry: QualifiedService) => ({
+      ClientID: entry.clientId, ClientName: [entry.client.first_name, entry.client.last_name].filter(Boolean).join(' '), ClientDOB: entry.client.dob,
+      EnrollmentID: entry.enrollment.RecordID, ProgramStartDate: entry.enrollment.ServiceStartDate, ProgramEndDate: entry.enrollment.ServiceEndDate, ServiceID: entry.row.RecordID,
+      Program: entry.enrollment.Program, ServiceDate: reportDate(entry.when), ServiceCategory: entry.row.ServiceCategory,
+      Service: entry.row.Service, Minutes: entry.minutes,
+    })
+    if (dataset === 'SASP_Calls' || dataset === 'SASP_ClientServices') {
+      const category = (value: unknown) => key(value) || 'unknown / not recorded'
+      const group = matched.filter(entry => row.IsTotal || (category(entry.row.ServiceCategory) === key(row.ServiceCategory) && category(entry.row.Service) === key(row.Service)))
+      const seen = new Set<string>()
+      return group.flatMap(entry => {
+        if (column === 'MissingOrInvalidMinutes' && entry.minutes !== null || ['KnownMinutes', 'KnownHours'].includes(column) && entry.minutes === null) return []
+        if (column === 'DistinctClients' && seen.has(entry.clientId)) return []
+        seen.add(entry.clientId)
+        return [{ ...evidence(entry), Contribution: column === 'KnownMinutes' ? entry.minutes : column === 'KnownHours' ? entry.minutes! / 60 : 1 }]
+      })
+    }
+    const grouped = new Map<string, QualifiedService[]>()
+    for (const entry of matched) {
+      const entries = grouped.get(entry.clientId) || []
+      entries.push(entry); grouped.set(entry.clientId, entries)
+    }
+    return [...grouped.values()].flatMap(entries => {
+      const first = entries.reduce((a, b) => a.when <= b.when ? a : b)
+      let eligible = true, classification = ''
+      if (dataset === 'SASP_ClientsServed') {
+        const group = String(row.Demographic)
+        const categories = group.startsWith('Age') ? [ageBand(first.client, first.when)] : demographicValues(first.client[group.toLowerCase()])
+        eligible = !!row.IsTotal || categories.some(value => key(value) === key(row.Category))
+      } else if (dataset === 'SASP_Victimizations') {
+        const types = saspRecordedValues(entries, 'VictimType')
+        eligible = row.IsTotal ? types.length > 1 : row.VictimizationType === unknown ? types[0] === unknown : types.length > 1 && types.some(value => key(value) === key(row.VictimizationType))
+        classification = types.join(', ')
+      } else if (dataset === 'SASP_AbuseStatus') {
+        const statuses = saspRecordedValues(entries, 'AbuseStatus')
+        classification = statuses.length > 1 ? 'Multiple recorded statuses - review' : statuses[0]
+        eligible = !!row.IsTotal || key(classification) === key(row.AbuseStatus)
+      } else if (dataset === 'SASP_Relationships') {
+        const relationships = saspRecordedValues(entries, 'RelationshiptoAbuser')
+        classification = relationships.join(', ')
+        eligible = !!row.IsTotal || relationships.some(value => key(value) === key(row.Relationship))
+      } else return []
+      return eligible ? [{ ClientID: first.clientId, ClientName: [first.client.first_name, first.client.last_name].filter(Boolean).join(' '), ClientDOB: first.client.dob, EnrollmentID: first.enrollment.RecordID, Program: first.enrollment.Program, FirstQualifyingServiceDate: reportDate(first.when), ServiceID: first.row.RecordID, ...(classification ? { RecordedValues: classification } : {}), Contribution: 1 }] : []
+    })
   }
   result.datasets.SASP_ClientsServed = { rows: people }
   result.datasets.SASP_ClientServices = { rows: delivered }

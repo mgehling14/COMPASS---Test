@@ -9,7 +9,8 @@ export const SASP_MUSKIE_REQUIREMENTS: Record<string, string[]> = {
   Services: ['RecordID', 'DateofService', 'ServiceCategory', 'Service', 'Funder', 'Minutes'],
 }
 export const SASP_MUSKIE_OPTIONAL_FIELDS: Record<string, string[]> = {
-  ProgramEnrollment: ['VictimType', 'AbuseStatus', 'RelationshiptoAbuser'],
+  Client_Profile: ['first_name', 'last_name'],
+  ProgramEnrollment: ['VictimType', 'AbuseStatus', 'RelationshiptoAbuser', 'ServiceStartDate', 'ServiceEndDate'],
 }
 const periodColumns = ['PeriodType', 'Period', 'PeriodStart', 'PeriodEnd']
 export const SASP_MUSKIE_SECTIONS = [

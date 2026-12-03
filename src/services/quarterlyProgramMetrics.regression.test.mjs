@@ -36,7 +36,7 @@ test('July fiscal YTD independently deduplicates recurring clients and includes 
   f.service(a, { DateofService: '2026-07-10' }); f.service(a, { DateofService: '2026-10-10' }); f.service(b, { DateofService: '2026-07-20' })
   const result = f.run()
   assert.equal(metric(result, 'Clients served'), 1); assert.equal(metric(result, 'Distinct clients served, fiscal YTD'), 2)
-  assert.equal(result.downloads.length, 0)
+  assert.equal(result.downloads.find(list => list.id === result.metrics[1].download).rows.length, 2)
 })
 
 test('Pet transfers use maximum per verified HoH, pet category hours sum stored minutes once', () => {
@@ -106,4 +106,33 @@ test('A standalone base-program event or call is not inferred to have no transit
   f.snapshot.tables.Event.push({ RecordID: guid(900), Program: 'Autumn House', EventDate: '2026-07-13', TotalAttendance: 10 })
   f.snapshot.tables.Helpline.push({ RecordID: guid(901), Program: 'Autumn House', DateOfContact: '2026-07-13' })
   const result = f.run(); assert.equal(activity(result, 'Events'), null); assert.equal(activity(result, 'Calls'), null)
+})
+
+test('combined programs deduplicate clients and preserve each qualifying contribution and standalone project boundary', () => {
+  const f = fixture(), first = f.client(), second = f.client(), outside = f.client()
+  f.input.programs = ['Autumn House', 'Autumn House Transitional', 'REACH Center']
+  const shelter = f.enrollment(first), transfer = f.enrollment(first, { Program: 'Autumn House Transitional' })
+  const reach = f.enrollment(second, { Program: 'REACH Center' })
+  const unrelated = f.enrollment(outside, { Program: 'DVSTOP' })
+  f.service(shelter); f.service(transfer); f.service(unrelated)
+  f.service(reach, { MeetingMode: 'Phone', Time: '09:15' })
+  f.service(reach, { MeetingMode: 'Phone', Time: '09:15' })
+  f.bed(shelter)
+  f.snapshot.tables.Event.push({ RecordID: guid(900), Program: 'Autumn House', EventDate: '2026-07-03', TotalAttendance: 4 })
+  f.snapshot.tables.Helpline.push({ RecordID: guid(901), Program: 'Autumn House', DateOfContact: '2026-07-03' })
+  const result = f.run()
+  assert.equal(metric(result, 'Clients served'), 2)
+  assert.equal(metric(result, 'Service hours'), 2)
+  assert.equal(activity(result, 'Events'), 1)
+  assert.equal(activity(result, 'Calls'), 2)
+  for (const metric of result.metrics) {
+    const rows = result.downloads.find(item => item.id === metric.download).rows
+    assert.equal(rows.reduce((sum, row) => sum + row.Contribution, 0), metric.value)
+    assert.ok(rows.every(row => row.SourceID && row.ClientGUID !== outside))
+  }
+  const [clients, services, activities] = result.sections
+  assert.equal(clients.drilldown(clients.rows[0], 'Adults').rows.length, 2)
+  assert.equal(services.drilldown({ Category: 'Pet Services' }, 'Clients').rows.length, 2)
+  assert.equal(services.drilldown({ Category: 'Pet Services' }, 'Occurrences').rows.length, 4)
+  assert.equal(activities.drilldown({ Measure: 'Calls' }, 'Value').rows.length, 3)
 })

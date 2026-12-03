@@ -43,6 +43,7 @@ function panel(native = true) {
     './runLegacyReport': { runLegacyReport() { throw new Error('No data reads during render') } },
     './quarterlyPlan': { quarterlyFamily: () => null, prepareQuarterlyReport: report => report, quarterlyPeriod() { throw new Error('Unexpected quarterly calendar in legacy-render fixture') } },
     './quarterlyReport': { runQuarterlyReport() { throw new Error('Unexpected quarterly run') } },
+    './ReportRecordDialog': { default: () => null },
     './QuarterlyReportView': { default: () => null },
     './LegacyReportView': { default: () => null }, '../desDvReport': { reportCsv: () => '' },
     './SaspMuskieReportView': { default: () => null },
@@ -132,4 +133,25 @@ test('Compass logo is bundled as an application asset for Power Apps runtime pat
   assert.ok(logo.length > 0)
   assert.match(app, /import compassLogo from '\.\/assets\/compass-logo\.png\?inline'/)
   assert.match(app, /const headerLogoSrc = compassLogo/)
+})
+
+test('report service visibility follows the opened service’s verified enrollment and preserves the service when the parent cannot be read', async () => {
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
+  const start = app.indexOf('async function loadReportingServiceWithProgram(')
+  assert.ok(start > 0)
+  const source = app.slice(start, app.indexOf('function isReachCenterProgramEnrollment(', start))
+  const service = { id: 'service', values: {cmps_programenrollment: 'enrollment', cmps_clientresponsefeedback: 'recorded'} }
+  let parent = { id: 'enrollment', values: {cmps_program: 'REACH Center'} }
+  const sandbox = {
+    loadServicesDetailRecord: async id => { assert.equal(id, service.id); return service },
+    loadProgramEnrollmentDetailRecord: async id => { assert.equal(id, 'enrollment'); if (!parent) throw new Error('Denied'); return parent },
+    normalizeGuidText: value => value.toLowerCase(),
+  }
+  vm.runInNewContext(ts.transpileModule(source, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText, sandbox)
+  assert.equal((await sandbox.loadReportingServiceWithProgram('service')).values.__reportEnrollmentProgram, 'REACH Center')
+  parent = { id: 'unrelated', values: {cmps_program: 'REACH Center'} }
+  assert.equal(await sandbox.loadReportingServiceWithProgram('service'), service)
+  parent = null
+  assert.equal(await sandbox.loadReportingServiceWithProgram('service'), service)
+  assert.match(app, /kind === 'services' && canAccessClientFormAction\('Program Enrollment', 'view'\)/)
 })

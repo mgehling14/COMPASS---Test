@@ -44,7 +44,7 @@ export async function calculateNativeDesDvReport(snapshot: ReportSnapshot, repor
   const today = reportDay(asOf)
   if (today === null) throw new Error('Invalid report as-of date.')
   const first = reportDay(start)!, last = Math.min(reportDay(end)!, today), history = reportDay(reportingYearStart(start))!
-  const result: LegacyReportResult = { datasets: {}, displayIds: snapshot.displayIds, generatedAt: new Date().toISOString(), warnings: [...snapshot.warnings] }
+  const result: LegacyReportResult = { datasets: {}, recordSources: snapshot.recordSources, displayIds: snapshot.displayIds, generatedAt: new Date().toISOString(), warnings: [...snapshot.warnings] }
   for (const dataset of report.datasets) {
     const tables = NATIVE_DES_DV_DATASETS[dataset.name]
     const errors = tables?.map((table) => snapshot.unavailable[table]).filter(Boolean)

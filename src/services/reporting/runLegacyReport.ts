@@ -2,9 +2,9 @@ import compiledPlans from './nativeReportQueries.json'
 import { NativeReportEvaluator, type QueryNode } from './nativeReportEvaluator'
 import { isNativeDesDvReport, type NativeDesDvOptions } from './nativeDesDvPlan'
 import { runNativeDesDvReport } from './nativeDesDvReport'
-import { currentReportDate } from '../desDvReport'
+import { currentReportDate, reportDate, reportDay } from '../desDvReport'
 import { applyReportFilters, evaluateRdl, rowValue } from './rdlExpressions'
-import { loadReportSnapshot } from './reportDataverse'
+import { loadReportSnapshot, type ReportDateScope } from './reportDataverse'
 import { planLegacyReport } from './reportPlan'
 import { buildOvwFiscalCalendar, usesOvwFiscalCalendar } from './ovwFiscalCalendar'
 import type { ReportMappings } from './reportMappings'
@@ -21,12 +21,23 @@ export async function runLegacyReport(report: LegacyReport, catalog: ReportCatal
   const output: LegacyReportResult = { datasets: {}, warnings: [], generatedAt: new Date().toISOString(), displayIds: {} }
   for (const [name, dataset] of Object.entries(plan.datasets)) if (dataset.unavailable) output.datasets[name] = { unavailable: dataset.unavailable }
   if (!Object.keys(plan.required).length) { output.warnings.push('All datasets require deferred reference data. No records were read and no zero totals were substituted.'); return output }
-  const snapshot = await loadReportSnapshot(plan.required, mappings, signal, progress)
+  const dateScopes: Record<string, ReportDateScope> = {}
+  // Every Services-dependent dataset in these two plans filters its own service date.
+  if (['acjc-caafa-shelter-annual-report-v25-0', 'dv-and-sv-quarterly-performance-snapshot-v26-2'].includes(report.id)) {
+    const start = reportDay(String(parameters.ReportPeriodStart)), end = reportDay(String(parameters.ReportPeriodEnd))
+    if (start !== null && end !== null) dateScopes.Services = { startField: 'DateofService', from: reportDate(start), toExclusive: reportDate(end + 1) }
+  }
+  // Both OVW service views require an enrollment label beginning with DVSTOP.
+  // Keep all service dates so the fiscal calendar can establish first-service history.
+  const defaultEnrollmentLabel = Object.entries(mappings.Services?.fields || {}).some(([name, value]) => name.toLowerCase() === 'programenrollment' && value === '$enrollmentLabel')
+  const serviceProgram = usesOvwFiscalCalendar(report) && defaultEnrollmentLabel ? (label: string) => /^DVSTOP/i.test(label) : undefined
+  const snapshot = await loadReportSnapshot(plan.required, mappings, signal, progress, dateScopes, {}, serviceProgram)
   if (usesOvwFiscalCalendar(report)) {
     snapshot.tables.Ref_Dates = buildOvwFiscalCalendar(parameters, snapshot.tables.Services || [])
     delete snapshot.unavailable.Ref_Dates
     snapshot.warnings.push('OVW uses a generated October 1–September 30 fiscal calendar (fiscal year named by its ending year). Q1: Oct–Dec; Q2: Jan–Mar; Q3: Apr–Jun; Q4: Jul–Sep. Earlier source service months are included for the original first-service/yearly counting rules. No calendar records are written to Dataverse. Other agency calendars and budget/capacity data remain deferred.')
   }
+  output.recordSources = snapshot.recordSources
   output.displayIds = snapshot.displayIds; output.warnings.push(...snapshot.warnings)
   for (const [name, dataset] of Object.entries(plan.datasets)) {
     const errors = dataset.tables.map((table) => snapshot.unavailable[table]).filter(Boolean)

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
@@ -320,8 +321,8 @@ test('removed sections 7 and 8 have no datasets, downloads, calculations or supp
   const html = renderToStaticMarkup(React.createElement(View, { result, parameters: {} }))
   assert.equal(plan.SASP_MUSKIE_SECTIONS.length, 6)
   assert.doesNotMatch(html, /7\. Additional Demographics|8\. Detailed Age Groups|Quarterly/)
-  assert.equal(plan.SASP_MUSKIE_OPTIONAL_FIELDS.Client_Profile, undefined)
-  assert.deepEqual(Array.from(plan.SASP_MUSKIE_OPTIONAL_FIELDS.ProgramEnrollment), ['VictimType', 'AbuseStatus', 'RelationshiptoAbuser'])
+  assert.deepEqual(Array.from(plan.SASP_MUSKIE_OPTIONAL_FIELDS.Client_Profile), ['first_name', 'last_name'])
+  assert.deepEqual(Array.from(plan.SASP_MUSKIE_OPTIONAL_FIELDS.ProgramEnrollment), ['VictimType', 'AbuseStatus', 'RelationshiptoAbuser', 'ServiceStartDate', 'ServiceEndDate'])
   for (const name of ['SASP_AdditionalDemographics', 'SASP_ReferenceAge']) {
     assert.equal(result.datasets[name], undefined)
     assert.equal(plan.saspReportColumns(name).length, 0)
@@ -477,13 +478,18 @@ test('missing developer eligibility metadata and a failed continuation page cann
     }
   }
 })
-test('approved test and live selectors route SASP to its native runner/view with report access controls', () => {
+test('sandbox selector routes SASP to its native runner and view with report access controls', () => {
   const panel = readFileSync(new URL('./reporting/LegacyReportsPanel.tsx', import.meta.url), 'utf8')
   assert.match(panel, /reports: \[\.\.\.\(catalogData as unknown as ReportCatalog\).reports, SASP_MUSKIE_REPORT, GLENDALE_REPORT, \.\.\.DES_BOS_REPORTS\]/)
   assert.match(panel, /if \(!canView \|\| busy \|\| schemaBusy\) return/)
-  assert.match(panel, /const current = sasp[\s\S]*?runSaspMuskieReport[\s\S]*?: await runLegacyReport/)
+  assert.match(panel, /const current = quarterly[\s\S]*?: sasp[\s\S]*?runSaspMuskieReport[\s\S]*?: await runLegacyReport/)
   assert.match(panel, /sasp \? <SaspMuskieReportView[\s\S]*?: <LegacyReportView/)
-  const live = readFileSync(new URL('../../../../liveapps/COMPASS/src/services/reporting/LegacyReportsPanel.tsx', import.meta.url), 'utf8')
+})
+const liveSelector = process.env.COMPASS_LIVE_CHECKOUT
+  ? resolve(process.env.COMPASS_LIVE_CHECKOUT, 'src/services/reporting/LegacyReportsPanel.tsx')
+  : new URL('../../../../liveapps/COMPASS/src/services/reporting/LegacyReportsPanel.tsx', import.meta.url)
+test('independent live checkout retains its released saspMuskieReport selector', {skip: !existsSync(liveSelector) && 'Set COMPASS_LIVE_CHECKOUT to verify the independent live checkout'}, () => {
+  const live = readFileSync(liveSelector, 'utf8')
   assert.match(live, /SASP_MUSKIE_REPORT/)
   assert.match(live, /runSaspMuskieReport/)
   assert.match(live, /SaspMuskieReportView/)
@@ -499,7 +505,7 @@ test('a Reporting user can choose the single SASP entry, run all three sections,
   const stubView = () => null
   const api = loader({
     react: fakeReact,
-    './reportDataverse': { readReportSchema() { throw new Error('Reporting users must not inspect/change metadata') } },
+    './quarterlyReport': { runQuarterlyReport() { throw new Error('Unexpected quarterly run') } }, './QuarterlyReportView': { default: () => null }, './reportDataverse': { readReportSchema() { throw new Error('Reporting users must not inspect/change metadata') } },
     './runLegacyReport': { runLegacyReport() { throw new Error('SASP must not enter the SQL/legacy runner') } },
     './saspMuskieReport': { runSaspMuskieReport: async (...args) => { calls.push(args); return expected } },
     './SaspMuskieReportView': { default: stubView }, './LegacyReportView': { default: () => null },
@@ -530,4 +536,19 @@ test('a Reporting user can choose the single SASP entry, run all three sections,
   assert.equal(descendants(tree, stubView)[0].props.result, expected)
   assert.equal(descendants(tree, 'summary').some((summary) => /IT Admin/.test(String(summary.props.children))), false)
   assert.equal(descendants(render(false), 'button').length, 0)
+})
+
+test('every SASP numeric subtotal has exact per-period evidence, including multi-valued categories and missing minutes', async () => {
+  const f = fixture(), first = f.client({ race: 'Asian|White' }), second = f.client(), outside = f.enrollment(f.client(), { Program: 'DVSTOP' })
+  const pe = f.enrollment(first, { VictimType: 'Type A|Type B', AbuseStatus: 'Primary Victim', RelationshiptoAbuser: 'Parent' })
+  const other = f.enrollment(first, { VictimType: 'Type C', AbuseStatus: 'Secondary Victim', RelationshiptoAbuser: 'Sibling' })
+  f.service(pe); f.service(other, '2026-02-03'); f.service(f.enrollment(second), '2026-01-10', { Minutes: null }); f.service(outside)
+  const result = await f.run()
+  for (const section of plan.SASP_MUSKIE_SECTIONS) for (const row of result.datasets[section.name].rows) {
+    for (const [field, value] of Object.entries(row)) if (typeof value === 'number') {
+      const contributors = result.cellEvidence(section.name, row, field)
+      assert.equal(contributors.reduce((sum, r) => sum + r.Contribution, 0), value, section.name + ' ' + row.Category + ' ' + field)
+      assert.ok(contributors.every(r => r.ClientID && r.EnrollmentID !== outside))
+    }
+  }
 })

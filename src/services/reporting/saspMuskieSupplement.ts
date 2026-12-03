@@ -10,7 +10,7 @@ function selections(value: unknown): string[] {
   return [...new Map(text(value).split('|').map((item) => item.trim()).filter(Boolean).map((item) => [normalize(item), item])).values()]
 }
 function isUnknown(value: string) { return /^(unknown(?:\s*\/\s*not reported)?|relationship unknown|data not collected|not reported|--please select--)$/i.test(value) }
-function values(entries: SaspQualifiedService[], field: string): string[] {
+export function saspRecordedValues(entries: SaspQualifiedService[], field: string): string[] {
   const all = [...new Map(entries.flatMap((entry) => selections(entry.enrollment[field])).filter((item) => !isUnknown(item)).map((item) => [normalize(item), item])).values()]
   return all.length ? all : [unknown]
 }
@@ -33,7 +33,7 @@ export function saspSupplementRows(snapshot: ReportSnapshot, services: SaspQuali
   const victimCounts = new Map<string, { label: string; clients: number }>()
   let multiple = 0, unknownVictimization = 0
   for (const entries of groups) {
-    const types = values(entries, 'VictimType')
+    const types = saspRecordedValues(entries, 'VictimType')
     if (types[0] === unknown) unknownVictimization++
     if (types.length <= 1) continue
     multiple++
@@ -47,14 +47,14 @@ export function saspSupplementRows(snapshot: ReportSnapshot, services: SaspQuali
 
   const statuses = new Map<string, number>([['Primary Victim', 0], ['Secondary Victim', 0], ['Other', 0], [unknown, 0], ['Multiple recorded statuses - review', 0]])
   for (const entries of groups) {
-    const all = values(entries, 'AbuseStatus')
+    const all = saspRecordedValues(entries, 'AbuseStatus')
     const status = all.length > 1 ? 'Multiple recorded statuses - review' : [...statuses.keys()].find((label) => normalize(label) === normalize(all[0])) || all[0]
     statuses.set(status, (statuses.get(status) || 0) + 1)
   }
   set('SASP_AbuseStatus', [...[...statuses].map(([AbuseStatus, Clients]) => ({ AbuseStatus, Clients })), { AbuseStatus: 'Total distinct clients', Clients: clients.size, IsTotal: true }], [['ProgramEnrollment', 'AbuseStatus']])
 
   const relationships = new Map<string, { label: string; clients: number }>([[normalize(unknown), { label: unknown, clients: 0 }]])
-  for (const entries of groups) for (const relationship of values(entries, 'RelationshiptoAbuser')) {
+  for (const entries of groups) for (const relationship of saspRecordedValues(entries, 'RelationshiptoAbuser')) {
     const key = normalize(relationship), group = relationships.get(key) || { label: relationship, clients: 0 }; group.clients++; relationships.set(key, group)
   }
   set('SASP_Relationships', [...[...relationships.values()].sort((a, b) => a.label.localeCompare(b.label)).map((group) => ({ Relationship: group.label, Clients: group.clients })), { Relationship: 'Total distinct clients (categories overlap)', Clients: clients.size, IsTotal: true }], [['ProgramEnrollment', 'RelationshiptoAbuser']])

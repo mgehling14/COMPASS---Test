@@ -51,7 +51,7 @@ test('two multi-victimization clients with a shared type show two for that type,
   const View = load('LegacyReportView').default
   const html = renderToStaticMarkup(React.createElement(View, { report: original, parameters: {}, result }))
   const sectionC = html.slice(html.indexOf('Section C - Multiple Victimization Types'))
-  assert.match(sectionC, /Domestic Violence[\s\S]*?>2<\/span>/)
+  assert.match(sectionC, /Domestic Violence[\s\S]*?>2<\/button>/)
   assert.doesNotMatch(html, /Report expression needs review/)
 })
 test('every type can display counts greater than one while duplicate rows do not inflate distinct-client counts', () => {

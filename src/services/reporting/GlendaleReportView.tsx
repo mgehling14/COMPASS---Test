@@ -1,12 +1,15 @@
 import { reportDateDisplay } from './reportDateDisplay'
 import { useState } from 'react'
+import { useReportCellEvidence } from './useReportCellEvidence'
+import type { OpenReportRecord } from './ReportRowsDialog'
 import { GLENDALE_SECTIONS } from './glendalePlan'
 import { downloadGlendaleSection } from './glendaleExport'
 import { glendaleTables } from './glendaleLayout'
 import type { LegacyReportResult } from './reportTypes'
 
-export default function GlendaleReportView({ result, parameters }: { result: LegacyReportResult; parameters: Record<string, unknown> }) {
+export default function GlendaleReportView({ result, parameters, onOpenRecord }: { onOpenRecord?: OpenReportRecord; result: LegacyReportResult; parameters: Record<string, unknown> }) {
   const [error, setError] = useState('')
+  const evidence = useReportCellEvidence(result, onOpenRecord)
   const start = String(parameters.ReportPeriodStart || ''), end = String(parameters.ReportPeriodEnd || '')
   return <div className="legacy-report-output sasp-muskie-output glendale-report-output">
     <h3>City of Glendale Monthly Report - Faith House Shelter</h3>
@@ -19,8 +22,9 @@ export default function GlendaleReportView({ result, parameters }: { result: Leg
       return <section className="legacy-report-section" key={section.name}>
         <h4 className="sasp-muskie-section-heading">{section.title}</h4><p className="hint">{section.description}</p>
         <div className="legacy-report-actions">{(['csv', 'word'] as const).map((format) => <button type="button" className="secondary" key={format} aria-label={`Download ${section.title} ${format === 'word' ? 'Word' : 'CSV'}`} disabled={!!unavailable} onClick={() => { if (unavailable || !dataset) return; try { setError(''); downloadGlendaleSection(section.name, dataset, start, end, format) } catch (failure) { setError(String((failure as Error)?.message || failure)) } }}>Download section {format === 'word' ? 'Word' : 'CSV'}</button>)}</div>
-        {unavailable ? <p className="legacy-report-unavailable">{dataset?.unavailable || 'This section was not returned.'} No zero count has been substituted.</p> : glendaleTables(section.name, dataset.rows!).map((table, index) => <div className="legacy-report-scroll" key={index}><table className="sasp-muskie-table">{table.caption ? <caption>{table.caption}</caption> : null}<thead><tr>{table.columns.map((column) => <th scope="col" key={column.field}>{column.label}</th>)}</tr></thead><tbody>{table.rows.map((row, rowIndex) => <tr key={rowIndex} className={row.IsTotal ? 'sasp-muskie-total' : undefined}>{table.columns.map((column) => <td key={column.field} className={typeof row[column.field] === 'number' ? 'sasp-muskie-number' : undefined}>{reportDateDisplay(row[column.field])}</td>)}</tr>)}</tbody></table></div>)}
+        {unavailable ? <p className="legacy-report-unavailable">{dataset?.unavailable || 'This section was not returned.'} No zero count has been substituted.</p> : glendaleTables(section.name, dataset.rows!).map((table, index) => <div className="legacy-report-scroll" key={index}><table className="sasp-muskie-table">{table.caption ? <caption>{table.caption}</caption> : null}<thead><tr>{table.columns.map((column) => <th scope="col" key={column.field}>{column.label}</th>)}</tr></thead><tbody>{table.rows.map((row, rowIndex) => <tr key={rowIndex} className={row.IsTotal ? 'sasp-muskie-total' : undefined}>{table.columns.map((column) => <td key={column.field} className={typeof row[column.field] === 'number' ? 'sasp-muskie-number' : undefined}>{evidence.value(section.name, row, column.field, reportDateDisplay(row[column.field]))}</td>)}</tr>)}</tbody></table></div>)}
       </section>
     })}
+    {evidence.dialog}
   </div>
 }

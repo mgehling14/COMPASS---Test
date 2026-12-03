@@ -1,9 +1,14 @@
 import { reportDateDisplay } from './reportDateDisplay'
-import { Component, useMemo, useState, type ReactNode } from 'react'
-import { evaluateRdl, formatReportValue } from './rdlExpressions'
+import { Component, createContext, useContext, useMemo, useState, type ReactNode } from 'react'
+import { evaluateRdl, formatReportValue, rdlEvidenceRows } from './rdlExpressions'
 import { intersectReportCell, reportTableAxes } from './rdlLayout'
 import { prepareOvwReportLayout } from './ovwReportLayout'
 import type { ExpressionContext, LegacyReport, LegacyReportResult, ReportItem, ReportStyle, TableItem, TextItem } from './reportTypes'
+
+import { reportRecordTarget } from './reportRecordTarget'
+import ReportRowsDialog, { type OpenReportRecord, type ReportRows } from './ReportRowsDialog'
+
+const InspectRows = createContext<{ inspect: (data: ReportRows) => void; openRecord?: OpenReportRecord } | null>(null)
 
 class ReportSectionBoundary extends Component<{ children: ReactNode; label: string }, { message: string }> {
   state = { message: '' }
@@ -11,10 +16,19 @@ class ReportSectionBoundary extends Component<{ children: ReactNode; label: stri
   render() { return this.state.message ? <section className="legacy-report-unavailable"><h4>{this.props.label}</h4><p>Report expression needs review: {this.state.message}</p><p>No zero value has been substituted.</p></section> : this.props.children }
 }
 
-function ItemText({ item, context, displayIds }: { item: TextItem; context: ExpressionContext; displayIds: Record<string, string> }) {
+function ItemText({ item, context, result }: { item: TextItem; context: ExpressionContext; result: LegacyReportResult }) {
+  const actions = useContext(InspectRows)
+  const { displayIds } = result
   if (item.hidden && evaluateRdl(item.hidden.startsWith('=') ? item.hidden : item.hidden === 'true' ? '=True' : '=False', context)) return null
   return <div style={style(item.style, context)}>{item.paragraphs.map((paragraph, index) => <div key={index}>{paragraph.map((run, position) => {
     const value = evaluateRdl(run.value, context), displayed = typeof value === 'string' && displayIds[value] ? displayIds[value] : reportDateDisplay(formatReportValue(value, run.style.Format || item.style.Format))
+    const field = /^=Fields!(\w+)\.Value$/i.exec(run.value)?.[1] ?? ''
+    const target = actions?.openRecord && reportRecordTarget(field, value, result.recordSources)
+    if (target) return <button type="button" key={position} className="impact-roster-record-link" onClick={() => actions.openRecord?.(target.source, target.id)}>{displayed}</button>
+    const aggregate = /\b(?:countdistinct|countrows|count|sum|avg|max|min|first|last)\s*\(/i.test(run.value)
+    if (actions && run.value.startsWith('=') && (aggregate || (typeof value === 'number' && /Fields!/i.test(run.value))) && displayed) {
+      return <button type="button" key={position} className="report-value-link" title="View contributing rows" onClick={() => actions.inspect({ title: 'Calculation details · ' + displayed, grain: 'calculation', rows: rdlEvidenceRows(run.value, context) })}>{displayed}</button>
+    }
     return <span key={position} style={style(run.style, context)}>{displayed}</span>
   })}</div>)}</div>
 }
@@ -23,7 +37,7 @@ function style(values: ReportStyle, context: ExpressionContext): React.CSSProper
   return { backgroundColor: value('BackgroundColor'), color: value('Color'), fontSize: value('FontSize'), fontWeight: value('FontWeight') as React.CSSProperties['fontWeight'], fontStyle: value('FontStyle'), textAlign: value('TextAlign') as React.CSSProperties['textAlign'], whiteSpace: 'pre-wrap' }
 }
 function ReportItems({ items, context, result }: { items: ReportItem[]; context: ExpressionContext; result: LegacyReportResult }) {
-  return <>{items.map((item, index) => <ReportSectionBoundary key={`${item.name}-${index}-${reportDateDisplay(result.generatedAt)}`} label={item.name}>{item.kind === 'text' ? <ItemText item={item} context={context} displayIds={result.displayIds} /> : <ReportTable table={item} context={context} result={result} />}</ReportSectionBoundary>)}</>
+  return <>{items.map((item, index) => <ReportSectionBoundary key={`${item.name}-${index}-${reportDateDisplay(result.generatedAt)}`} label={item.name}>{item.kind === 'text' ? <ItemText item={item} context={context} result={result} /> : <ReportTable table={item} context={context} result={result} />}</ReportSectionBoundary>)}</>
 }
 function ReportTable({ table, context, result }: { table: TableItem; context: ExpressionContext; result: LegacyReportResult }) {
   const [page, setPage] = useState(0)
@@ -56,8 +70,9 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
     </table></div>{!axes.rows.length ? <p className="hint">No matching detail rows for this section.</p> : null}{axes.rows.length > 500 ? <><div className="legacy-report-actions"><button type="button" className="secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous detail page</button><span>Page {currentPage + 1} of {pageCount} • {axes.rows.length.toLocaleString()} grouped/detail rows</span><button type="button" className="secondary" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next detail page</button></div><p className="legacy-report-unavailable">Aggregates use all records; detail pages show 500 rows at a time. Download the full dataset for the complete detail list. Printing includes only the current detail page.</p></> : null}</section>
   } catch (error) { return <section className="legacy-report-unavailable"><h4>{table.dataset || table.name}</h4><p>Layout/calculation needs review: {String((error as Error)?.message || error)}</p></section> }
 }
-export default function LegacyReportView({ report: sourceReport, result, parameters, expandDetails = false }: { report: LegacyReport; result: LegacyReportResult; parameters: Record<string, unknown>; expandDetails?: boolean }) {
+export default function LegacyReportView({ report: sourceReport, result, parameters, expandDetails = false, onOpenRecord }: { report: LegacyReport; result: LegacyReportResult; parameters: Record<string, unknown>; expandDetails?: boolean; onOpenRecord?: OpenReportRecord }) {
+  const [drill, setDrill] = useState<ReportRows | null>(null)
   const report = useMemo(() => prepareOvwReportLayout(sourceReport), [sourceReport])
   const context = useMemo<ExpressionContext>(() => ({ rows: [], parameters, scopes: Object.fromEntries(Object.entries(result.datasets).filter(([, dataset]) => !dataset.unavailable).map(([name, dataset]) => [name, dataset.rows || []])), globals: { ExecutionTime: result.generatedAt, ReportName: report.title, ReportServerUrl: '', ReportFolder: 'COMPASS Reports', ExpandDetails: expandDetails } }), [expandDetails, parameters, report.title, result])
-  return <div className="legacy-report-output"><h3>{report.title}</h3><p className="hint">Generated {reportDateDisplay(result.generatedAt)}. Current program labels are shown; source calculations use compatibility labels to preserve legacy grouping.</p><ReportItems items={report.items} context={context} result={result} /></div>
+  return <div className="legacy-report-output"><h3>{report.title}</h3><p className="hint">Generated {reportDateDisplay(result.generatedAt)}. Current program labels are shown; source calculations use compatibility labels to preserve legacy grouping.</p><InspectRows.Provider value={{ inspect: setDrill, openRecord: onOpenRecord }}><ReportItems items={report.items} context={context} result={result} /></InspectRows.Provider>{drill && <ReportRowsDialog data={drill} displayIds={result.displayIds} recordSources={result.recordSources} openRecord={onOpenRecord} close={() => setDrill(null)} />}</div>
 }

@@ -30,7 +30,7 @@ function gender(value: unknown): string {
   return items.every((item) => ['male', 'female', 'a gender other than singularly female or male', 'transgender', 'questioning', 'other'].includes(item)) ? 'Other' : GLENDALE_UNKNOWN
 }
 export type GlendaleDemographicPerson = { client: ReportRow | null; when: number }
-export function glendaleDemographics(entries: GlendaleDemographicPerson[], headOfHousehold: boolean): ReportRow[] {
+export function glendaleDemographics<T extends GlendaleDemographicPerson>(entries: T[], headOfHousehold: boolean, counted?: (entry: T, dimension: string, category: string, column: string) => void): ReportRow[] {
   const rows: ReportRow[] = GLENDALE_RACES.map((Category) => ({ Demographic: 'Race / Ethnicity', Category, Count: 0, NonHispanic: 0, Hispanic: 0, EthnicityUnknown: 0 }))
   const groups: Record<string, string[]> = {
     Gender: ['Male', 'Female', 'Other', GLENDALE_UNKNOWN],
@@ -39,12 +39,14 @@ export function glendaleDemographics(entries: GlendaleDemographicPerson[], headO
     ...(headOfHousehold ? { 'Female-headed households': ['Female head', 'Head not female', GLENDALE_UNKNOWN] } : {}),
   }
   for (const [Demographic, categories] of Object.entries(groups)) for (const Category of categories) rows.push({ Demographic, Category, Count: 0 })
-  function increment(dimension: string, category: string) { const row = rows.find((row) => row.Demographic === dimension && row.Category === category)!; row.Count = Number(row.Count) + 1 }
+  function increment(entry: T, dimension: string, category: string) { const row = rows.find((row) => row.Demographic === dimension && row.Category === category)!; row.Count = Number(row.Count) + 1; counted?.(entry, dimension, category, 'Count') }
   for (const entry of entries) {
     const client = entry.client || {}, race = rows.find((row) => row.Demographic === 'Race / Ethnicity' && row.Category === glendaleRace(client.race))!
     race.Count = Number(race.Count) + 1
     const ethnicity = glendaleEthnicity(client.ethnicity); race[ethnicity] = Number(race[ethnicity]) + 1
-    const sex = gender(client.gender); increment('Gender', sex)
+    counted?.(entry, 'Race / Ethnicity', String(race.Category), 'Count')
+    counted?.(entry, 'Race / Ethnicity', String(race.Category), ethnicity)
+    const sex = gender(client.gender); increment(entry, 'Gender', sex)
     const dob = reportDay(String(client.dob ?? ''))
     let senior = GLENDALE_UNKNOWN
     if (dob !== null && dob <= entry.when) {
@@ -53,10 +55,10 @@ export function glendaleDemographics(entries: GlendaleDemographicPerson[], headO
       if (date.getUTCMonth() < birth.getUTCMonth() || date.getUTCMonth() === birth.getUTCMonth() && date.getUTCDate() < birth.getUTCDate()) age--
       senior = age > 62 ? 'Over 62' : '62 or younger'
     }
-    increment('Seniors (over age 62)', senior)
+    increment(entry, 'Seniors (over age 62)', senior)
     const disability = values(client.disability), positive = disability.some((item) => ['physical', 'mental', 'developmental', 'deaf/hard of hearing', 'yes'].includes(item))
-    increment('Disability', positive ? 'Recorded disability' : disability.length && disability.every((item) => ['no', 'none', 'none of the above'].includes(item)) ? 'Explicit No / none' : GLENDALE_UNKNOWN)
-    if (headOfHousehold) increment('Female-headed households', sex === GLENDALE_UNKNOWN ? sex : sex === 'Female' ? 'Female head' : 'Head not female')
+    increment(entry, 'Disability', positive ? 'Recorded disability' : disability.length && disability.every((item) => ['no', 'none', 'none of the above'].includes(item)) ? 'Explicit No / none' : GLENDALE_UNKNOWN)
+    if (headOfHousehold) increment(entry, 'Female-headed households', sex === GLENDALE_UNKNOWN ? sex : sex === 'Female' ? 'Female head' : 'Head not female')
   }
   for (const Demographic of ['Race / Ethnicity', ...Object.keys(groups)]) {
     const total: ReportRow = { Demographic, Category: 'Total', Count: entries.length, IsTotal: true }

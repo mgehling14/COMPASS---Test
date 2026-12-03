@@ -25,7 +25,7 @@ const { DEFAULT_REPORT_MAPPINGS } = loader()('reportMappings')
 const guid = n => '00000000-0000-0000-0000-' + String(n).padStart(12, '0')
 const plain = value => JSON.parse(JSON.stringify(value))
 
-function harness({ latency = 0, denyChoice = '', abortAt = 0, controller = new AbortController() } = {}) {
+function harness({ acceptsProgram, navigation = 'cmps_Enrollment', parentDelay = 0, serviceRows = 0, latency = 0, denyChoice = '', abortAt = 0, controller = new AbortController() } = {}) {
   const mappings = structuredClone(DEFAULT_REPORT_MAPPINGS)
   const names = ['Client_Profile', 'ProgramEnrollment', 'Services', 'Helpline', 'Event']
   const schemas = {}, required = {}, optionalFields = {}, calls = [], events = [], progress = []
@@ -52,6 +52,9 @@ function harness({ latency = 0, denyChoice = '', abortAt = 0, controller = new A
     Helpline: [row('Helpline', 31, { [`_${mappings.Helpline.clientLookup}_value`]: guid(1) })],
     Event: [row('Event', 41)],
   }
+  for (let i = 0; i < serviceRows; i++) {
+    rows.Services.push(row('Services', 1000 + i, { [`_${mappings.Services.enrollmentLookup}_value`]: guid(11) }))
+  }
   const api = loader({
     '@microsoft/power-apps/data': { getClient: () => ({ executeAsync: async ({ connectorOperation: { parameters: p } }) => {
       calls.push(p); active++; peak = Math.max(peak, active)
@@ -59,6 +62,7 @@ function harness({ latency = 0, denyChoice = '', abortAt = 0, controller = new A
       active--
       if (abortAt && calls.length >= abortAt) controller.abort()
       if (p.entityName === 'EntityDefinitions') return { success: true, data: { value: [schemas[p.$filter.match(/'([^']+)'/)[1]]] } }
+      if (p.entityName.endsWith('/ManyToOneRelationships')) return { success: true, data: { value: [{ ReferencingEntityNavigationPropertyName: navigation }] } }
       if (p.entityName.includes('LookupAttributeMetadata')) {
         const name = names.find(name => p.entityName.includes(`LogicalName='${schemas[mappings[name].alias].LogicalName}'`))
         const field = p.$filter.match(/'([^']+)'/)[1]
@@ -70,13 +74,14 @@ function harness({ latency = 0, denyChoice = '', abortAt = 0, controller = new A
         return { success: true, data: { value: [...p.$filter.matchAll(/LogicalName eq '([^']+)'/g)].map(([, LogicalName]) => ({ LogicalName, OptionSet: { Options: [{ Value: 100, Label: { UserLocalizedLabel: { Label: LogicalName === 'cmps_program' ? 'DV Outreach' : 'Verified choice' } } }] } })) } }
       }
       const name = names.find(name => mappings[name].alias === p.entityName)
+      if (parentDelay && name === 'Client_Profile') await new Promise(resolve => setTimeout(resolve, parentDelay))
       events.push(name)
       return { success: true, data: { value: rows[name] } }
     } }) },
     '../../../.power/schemas/appschemas/dataSourcesInfo': { dataSourcesInfo: {} }, '../auth': { getAuthToken: () => '' },
     '../dataverseRecordPages': { readDataverseRecordPages: async (_org, _alias, query, _runtime, request) => (await request(query)).value },
   })('reportDataverse')
-  return { calls, events, progress, get peak() { return peak }, run: () => api.loadReportSnapshot(required, mappings, controller.signal, (message, percent) => progress.push({ message, percent }), {}, optionalFields) }
+  return { calls, events, progress, get peak() { return peak }, run: () => api.loadReportSnapshot(required, mappings, controller.signal, (message, percent) => progress.push({ message, percent }), {}, optionalFields, acceptsProgram) }
 }
 
 test('reader keeps eligible rows, decoded optional choices, and verified parent ordering', async () => {
@@ -87,13 +92,31 @@ test('reader keeps eligible rows, decoded optional choices, and verified parent 
   assert.equal(snapshot.tables.Services[0].Measure0, 'Verified choice')
   assert.equal(snapshot.tables.documents.find(row => row.RecordId === guid(11)).ParentId, guid(1))
   assert.equal(snapshot.tables.Links.find(row => row.LinkFromId === guid(21)).LinkToId, guid(11))
-  assert.ok(h.events.indexOf('Client_Profile') < h.events.indexOf('ProgramEnrollment'))
-  assert.ok(h.events.indexOf('ProgramEnrollment') < h.events.indexOf('Services'))
   assert.equal(h.calls.filter(call => call.entityName === 'EntityDefinitions').length, 5, 'one schema read per table in this snapshot')
+  assert.equal(h.calls.find(call => call.entityName === DEFAULT_REPORT_MAPPINGS.Client_Profile.alias).prefer, 'odata.maxpagesize=5000')
   assert.equal(h.calls.length, 18, 'each table decodes required and optional choices in one metadata request')
   assert.ok(h.peak > 1 && h.peak <= 4, 'independent child requests overlap with a bounded connector load')
   const percentages = h.progress.map(entry => entry.percent).filter(value => value !== undefined)
   assert.deepEqual(percentages, [0, 17, 34, 51, 68, 85])
+})
+
+test('faster child responses wait for parent eligibility before producing any result', async () => {
+  const h = harness({ latency: 1, parentDelay: 25 })
+  const snapshot = await h.run()
+  assert.ok(h.events.indexOf('Services') < h.events.indexOf('Client_Profile'))
+  assert.equal(snapshot.tables.Services.length, 1)
+  assert.equal(snapshot.tables.Services[0].RecordID, guid(21))
+  assert.equal(snapshot.tables.ProgramEnrollment.length, 1)
+})
+
+test('program scope uses verified choice codes and relationship navigation, with unlinked records retained', async () => {
+  for (const [navigation, filterExpected] of [['cmps_Enrollment', true], ['invalid/path', false]]) {
+    const h = harness({ navigation, acceptsProgram: label => label === 'CAAFA Outreach' })
+    await h.run()
+    const services = h.calls.find(call => call.entityName === DEFAULT_REPORT_MAPPINGS.Services.alias)
+    assert.equal(services.$filter.includes('cmps_Enrollment/cmps_program eq 100'), filterExpected)
+    if (filterExpected) assert.match(services.$filter, /_cmps_programenrollment_value eq null/)
+  }
 })
 
 test('one optional choice failure preserves other fields and the established cohort', async () => {
@@ -135,9 +158,10 @@ test('metadata reuse is scoped to one snapshot and never reuses report records a
 if (process.env.REPORT_READER_BENCHMARK) test('repeatable connector-latency benchmark', async () => {
   const samples = [], counts = [], peaks = [], kinds = []
   for (let i = 0; i < 5; i++) {
-    const h = harness({ latency: 10 }), start = performance.now()
+    const serviceRows = Number(process.env.REPORT_READER_SERVICE_ROWS || 0)
+    const h = harness({ latency: 10, serviceRows }), start = performance.now()
     const snapshot = await h.run()
-    assert.equal(snapshot.tables.Services.length, 1)
+    assert.equal(snapshot.tables.Services.length, 1 + serviceRows)
     samples.push(performance.now() - start); counts.push(h.calls.length); peaks.push(h.peak)
     kinds.push({ schemas: h.calls.filter(call => call.entityName === 'EntityDefinitions').length, choices: h.calls.filter(call => call.entityName.includes('PicklistAttributeMetadata')).length, lookups: h.calls.filter(call => call.entityName.includes('LookupAttributeMetadata')).length, data: h.events.length })
   }

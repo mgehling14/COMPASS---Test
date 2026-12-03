@@ -95,6 +95,7 @@ export function calculateDesBosExhibitA(snapshot: ReportSnapshot, reportMonth: u
   if (error) { output.datasets[DES_BOS_EXHIBIT_A_DATASET] = { unavailable: error }; return output }
   progress('DES BOS Exhibit A: summarizing unable-to-serve households...')
   const counts = new Map<string, { label: string; count: number }>()
+  const screens = new Map<string, ReportRow[]>()
   let wrongProgram = 0, missingOutcome = 0, missingReason = 0
   for (const row of snapshot.tables.ShelterScreening || []) {
     signal.throwIfAborted()
@@ -106,12 +107,17 @@ export function calculateDesBosExhibitA(snapshot: ReportSnapshot, reportMonth: u
     const label = !reason ? 'Reason not recorded' : normalized(reason) === 'other' && other ? `Other: ${other}` : reason
     if (!reason || (normalized(reason) === 'other' && !other)) missingReason++
     const group = counts.get(normalized(label)) || { label, count: 0 }
+    const groupKey = normalized(label)
+    const records = screens.get(groupKey) || []
+    records.push({ ScreeningID: row.RecordID, ScreeningDate: row.ScreenDate, Program: row.ProgramScreening, Reason: label })
+    screens.set(groupKey, records)
     group.count++; counts.set(normalized(label), group)
   }
   const rows: ReportRow[] = [...counts.values()]
     .sort((left, right) => left.label.localeCompare(right.label))
     .map((entry) => ({ ReasonProgramWasUnableToServe: entry.label, HouseholdsAffected: entry.count }))
   if (!rows.length) rows.push({ ReasonProgramWasUnableToServe: 'N/A', HouseholdsAffected: 0 })
+  output.evidence = row => row ? screens.get(normalized(row.ReasonProgramWasUnableToServe)) || [] : [...screens.values()].flat()
   output.datasets[DES_BOS_EXHIBIT_A_DATASET] = { rows }
   if (missingOutcome) output.warnings.push(`${missingOutcome.toLocaleString()} CAAFA Shelter screening record(s) in the selected month had no clear placed-in-shelter outcome and were excluded from Exhibit A.`)
   if (missingReason) output.warnings.push(`${missingReason.toLocaleString()} unable-to-serve household(s) had an incomplete turnaway reason and remain visible for review.`)
@@ -134,6 +140,7 @@ export function calculateDesBosExhibitD(snapshot: ReportSnapshot, reportMonth: u
   const parent = relationships(snapshot.tables.documents || [], 'RecordId', 'ParentId', 'Client Profile')
   const enrollmentLink = relationships(snapshot.tables.Links || [], 'LinkFromId', 'LinkToId', 'Program Enrollment')
   const rows: ReportRow[] = []
+  const sourceIds = new Map<ReportRow, ReportRow>()
   let missingHmis = 0, unlinked = 0, wrongProgram = 0, missingAgency = 0, nonReferralResourceService = 0
   for (const service of snapshot.tables.Services || []) {
     signal.throwIfAborted()
@@ -148,7 +155,7 @@ export function calculateDesBosExhibitD(snapshot: ReportSnapshot, reportMonth: u
     const serviceName = exhibitDServiceType(service.ServiceCategory, service.Service, service.ServiceOther)
     if (!serviceName) { nonReferralResourceService++; continue }
     if (!destination && !destinationOther) missingAgency++
-    rows.push({
+    const referral = {
       __reportRowId: snapshot.displayIds[key(service.RecordID)] || key(service.RecordID),
       TypeOfService: serviceName,
       HMISNumber: hmisId,
@@ -156,12 +163,15 @@ export function calculateDesBosExhibitD(snapshot: ReportSnapshot, reportMonth: u
       DateReferred: text(service.DateofService),
       CommentsFollowUp: '',
       Other: destinationOther,
-    })
+    }
+    rows.push(referral)
+    sourceIds.set(referral, { ServiceID: service.RecordID, ClientID: clientId, EnrollmentID: enrollmentId, ReferralDate: referral.DateReferred, Service: serviceName })
   }
   rows.sort((left, right) => text(left.DateReferred).localeCompare(text(right.DateReferred))
     || text(left.HMISNumber).localeCompare(text(right.HMISNumber), undefined, { numeric: true })
     || text(left.TypeOfService).localeCompare(text(right.TypeOfService))
     || text(left.NameOfAgency).localeCompare(text(right.NameOfAgency)))
+  output.evidence = row => row ? [sourceIds.get(row)!].filter(Boolean) : rows.map(referral => sourceIds.get(referral)!)
   output.datasets[DES_BOS_EXHIBIT_D_DATASET] = { rows }
   if (missingHmis) output.warnings.push(`${missingHmis.toLocaleString()} qualifying referral/resource record(s) have no HMIS ID and are included with a blank HMIS Number.`)
   if (unlinked) output.warnings.push(`${unlinked.toLocaleString()} dated Services record(s) lacked a verified enrollment/client relationship and were not assigned to a guessed client.`)

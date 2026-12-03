@@ -1,0 +1,55 @@
+import { useMemo, useState } from 'react'
+import { reportDateDisplay } from './reportDateDisplay'
+import type { QuarterlyDownload, QuarterlyReportResult } from './quarterlyTypes'
+import type { ReportRow } from './reportTypes'
+
+type RecordTarget = { source: string; id: string }
+type DetailColumn = { key: string; label: string; target?: (row: ReportRow) => RecordTarget }
+const client = (r: ReportRow) => ({ source: 'Client_Profile', id: String(r.ClientGUID || '') })
+const enrollment = (r: ReportRow) => ({ source: 'ProgramEnrollment', id: String(r.EnrollmentGUID || '') })
+const source = (r: ReportRow) => ({ source: String(r.SourceType || ''), id: String(r.SourceID || '') })
+const columns: DetailColumn[] = [
+  { key: 'ClientRecordID', label: 'Client ID', target: client },
+  { key: 'ClientName', label: 'Client name' },
+  { key: 'DateOfBirth', label: 'Client DOB' },
+  { key: 'Program', label: 'Program name', target: enrollment },
+  { key: 'ProgramStart', label: 'Program start date' },
+  { key: 'ProgramEnd', label: 'Program end date' },
+  { key: 'SourceRecordID', label: 'Source record', target: source },
+  { key: 'QualifyingDate', label: 'Activity date', target: source },
+  { key: 'ServiceCategory', label: 'Service category' }, { key: 'Service', label: 'Service' }, { key: 'Subservice', label: 'Subservice' },
+  { key: 'Reason', label: 'Reason' }, { key: 'Contribution', label: 'Contribution' },
+]
+const compare = new Intl.Collator('en-US', { numeric: true, sensitivity: 'base' })
+const pageSize = 100
+
+export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
+  detail: QuarterlyDownload; result: QuarterlyReportResult; onOpenRecord?: (sourceType: string, id: string) => void
+}) {
+  const [page, setPage] = useState(0)
+  const [sort, setSort] = useState<{ key: string; ascending: boolean } | null>(null)
+  const rows = useMemo(() => detail.rows, [detail])
+  const contextual = (row: ReportRow) => ({ ...result.recordContext?.(row), ...row })
+  const ordered = useMemo(() => {
+    if (!sort) return rows
+    return rows.map(row => ({ row, value: String(row[sort.key] ?? result.recordContext?.(row)[sort.key] ?? '') }))
+      .sort((a, b) => compare.compare(a.value, b.value) * (sort.ascending ? 1 : -1)).map(item => item.row)
+  }, [rows, sort, result])
+  const visible = ordered.slice(page * pageSize, (page + 1) * pageSize).map(contextual)
+  const fields = columns.filter(c => ['ClientRecordID', 'Program', 'SourceRecordID', 'QualifyingDate', 'Contribution'].includes(c.key) || (result.recordContext && ['ClientName', 'DateOfBirth', 'ProgramStart', 'ProgramEnd'].includes(c.key)) || rows.some(r => r[c.key] != null && r[c.key] !== ''))
+  if (!rows.length) return <p>No contributing records in this period.</p>
+  return <>
+    <div className="quarterly-pager"><span>Rows {page * pageSize + 1}–{Math.min((page + 1) * pageSize, rows.length)} of {rows.length.toLocaleString()}</span>
+      {rows.length > pageSize && <><button type="button" className="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous page</button>
+        <button type="button" className="secondary" disabled={(page + 1) * pageSize >= rows.length} onClick={() => setPage(page + 1)}>Next page</button></>}
+    </div>
+    <div className="legacy-report-scroll quarterly-detail-grid"><table><thead><tr>{fields.map(c => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.ascending ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" onClick={() => { setSort({ key: c.key, ascending: sort?.key === c.key ? !sort.ascending : true }); setPage(0) }}>{c.label} <span aria-hidden="true">{sort?.key === c.key ? (sort.ascending ? '↑' : '↓') : '↕'}</span></button>
+    </th>)}</tr></thead><tbody>{visible.map((r, i) => <tr key={i}>{fields.map(c => {
+      const value = r[c.key], target = c.target?.(r)
+      const label = value == null || value === '' ? '—' : typeof value === 'number' ? value.toLocaleString('en-US', { maximumFractionDigits: 4 }) : reportDateDisplay(value)
+      return <td key={c.key}>{onOpenRecord && target?.id && target.source && label !== '—'
+        ? <button type="button" className="impact-roster-record-link" title={`Open ${label} in Compass`} onClick={() => onOpenRecord(target.source, target.id)}>{label}</button> : label}</td>
+    })}</tr>)}</tbody></table></div>
+  </>
+}

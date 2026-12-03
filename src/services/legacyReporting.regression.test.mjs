@@ -265,3 +265,16 @@ test('reports allow view access separately from IT Admin setup; exports/cancel/l
   assert.match(panel, /No.*zero|not.*zero/i)
   assert.match(panel, /request\.current\?\.abort\(\)/)
 })
+
+test('drilldowns use the evaluated aggregate scope, conditional branch and eligible input rows', () => {
+  const local = [{ id: 1, n: 0, kind: 'yes' }, { id: 2, n: 2, kind: 'yes' }, { id: 3, n: 2, kind: 'yes' }, { id: 4, n: 1, kind: 'no' }]
+  const ctx = { ...context(local.slice(0, 1)), scopes: { Named: local } }
+  const ids = formula => Array.from(expressions.rdlEvidenceRows(formula, ctx), r => r.id)
+  assert.deepEqual(ids('=CountDistinct(IIF(Fields!kind.Value="yes",Fields!n.Value,Nothing),"Named")'), [1, 2, 3])
+  assert.deepEqual(ids('=Sum(IIF(Fields!kind.Value="yes",Fields!n.Value,0),"Named")'), [2, 3])
+  assert.deepEqual(ids('=IIF(False, CountRows("Named"), Sum(Fields!n.Value))'), [])
+  assert.deepEqual(ids('=Round(Avg(Fields!n.Value, "Named"), 2)'), [1, 2, 3, 4])
+  assert.deepEqual(ids('=Max(Fields!n.Value, "Named")'), [2, 3])
+  assert.deepEqual(ids('=CountRows("Named")'), [1, 2, 3, 4])
+  assert.deepEqual(ids('=Fields!n.Value'), [1])
+})

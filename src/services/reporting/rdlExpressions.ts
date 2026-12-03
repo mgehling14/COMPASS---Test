@@ -114,6 +114,11 @@ function run(node: Node, context: ExpressionContext): unknown {
     }
   }
   const arg = (index: number) => node.args[index] ? run(node.args[index], context) : null
+  if (node.name === 'countrows') {
+    const scope = text(arg(0)), rows = scope ? context.scopes[scope] : context.rows
+    if (!rows) throw new Error(`Unknown report aggregate scope ${scope}.`)
+    return rows.length
+  }
   if (node.name === 'iif') return arg(0) ? arg(1) : arg(2)
   if (node.name === 'switch') { for (let index = 0; index < node.args.length; index += 2) if (arg(index)) return arg(index + 1); return null }
   if (['sum', 'count', 'countdistinct', 'max', 'min', 'avg', 'first', 'last'].includes(node.name)) {
@@ -168,6 +173,43 @@ function run(node: Node, context: ExpressionContext): unknown {
     case 'code.getuniqueid': return rowValue(context.row, '__reportRowId')
     default: throw new Error(`Unsupported report function ${node.name}.`)
   }
+}
+// Trace the same parsed expression and scope as the displayed value, on demand.
+export function rdlEvidenceRows(expression: string, context: ExpressionContext): ReportRow[] {
+  const evidence = new Set<ReportRow>()
+  function visit(node: Node) {
+    if (node.kind === 'reference' && node.area === 'fields') {
+      const row = context.row || context.rows[0]
+      if (row) evidence.add(row)
+    } else if (node.kind === 'binary') { visit(node.left); visit(node.right) }
+    else if (node.kind === 'unary') visit(node.value)
+    else if (node.kind === 'call') {
+      if (['countdistinct', 'count', 'sum', 'avg', 'min', 'max', 'first', 'last', 'countrows'].includes(node.name)) {
+        const scopeNode = node.args[node.name === 'countrows' ? 0 : 1]
+        const scope = scopeNode ? text(run(scopeNode, context)) : ''
+        const rows = scope ? context.scopes[scope] : context.rows
+        if (!rows) throw new Error(`Unknown report aggregate scope ${scope}.`)
+        if (node.name === 'countrows') { rows.forEach(row => evidence.add(row)); return }
+        const selected = ['max', 'min'].includes(node.name) ? run(node, context) : undefined
+        let last: ReportRow | undefined
+        for (const row of rows) {
+          const value = run(node.args[0], { ...context, row })
+          if (value == null || (node.name === 'sum' && Number(value) === 0) || (selected !== undefined && compare(value, selected) !== 0)) continue
+          if (node.name === 'last') last = row
+          else evidence.add(row)
+          if (node.name === 'first') break
+        }
+        if (last) evidence.add(last)
+      } else if (node.name === 'iif' || node.name === 'switch') {
+        for (let i = 0; i + 1 < node.args.length; i += 2) {
+          if (run(node.args[i], context)) { visit(node.args[i + 1].kind === 'literal' ? node.args[i] : node.args[i + 1]); return }
+          if (node.name === 'iif') { visit(node.args[2].kind === 'literal' ? node.args[0] : node.args[2]); return }
+        }
+      } else node.args.forEach(visit)
+    }
+  }
+  visit(parseRdlExpression(expression))
+  return [...evidence]
 }
 export function evaluateRdl(value: string, context: ExpressionContext): unknown { return value.startsWith('=') ? run(parseRdlExpression(value), context) : value }
 function wildcard(value: string, pattern: string): boolean { return new RegExp('^' + pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i').test(value) }

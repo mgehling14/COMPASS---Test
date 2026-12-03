@@ -70,6 +70,8 @@ test('Exhibit A counts one unable-to-serve household per eligible screening and 
   f.screening(client, { ProgramScreening: 'Faith House' })
   f.screening(client, { ScreenDate: '2026-10-01' })
   const result = f.exhibitA(), rows = result.datasets.DES_BOS_ExhibitA.rows
+  assert.equal(result.evidence().length, 3)
+  assert.ok(rows.every(row => result.evidence(row).length === row.HouseholdsAffected && result.evidence(row).every(entry => entry.Reason === row.ReasonProgramWasUnableToServe)))
   assert.deepEqual(plain(rows), [
     { ReasonProgramWasUnableToServe: 'Caller Declined Shelter Space', HouseholdsAffected: 1 },
     { ReasonProgramWasUnableToServe: 'Other: Pet capacity', HouseholdsAffected: 1 },
@@ -119,6 +121,8 @@ test('Exhibit D keeps every CAAFA Shelter referral/resource record without requi
   f.service(caafa, { DateofService: '2026-09-01' })
   const result = f.exhibitD(), rows = result.datasets.DES_BOS_ExhibitD.rows
   assert.equal(rows.length, 7)
+  assert.equal(new Set(result.evidence().map(row => row.ServiceID)).size, 7)
+  assert.ok(rows.every(row => f.snapshot.displayIds[result.evidence(row)[0].ServiceID] === row.__reportRowId))
   assert.equal(rows.filter((row) => row.TypeOfService === 'External Referral' && row.HMISNumber === '126233' && row.NameOfAgency === 'Superstition Food Bank').length, 2)
   assert.ok(rows.some((row) => row.TypeOfService === 'Internal Referral' && row.NameOfAgency === 'CAAFA Outreach'))
   assert.ok(rows.some((row) => row.TypeOfService === 'Legal Assistance' && row.Other === 'CAAFA Outreach'))

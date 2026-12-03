@@ -2,7 +2,7 @@ import { currentReportDate, reportDate, reportDay, validateReportPeriod } from '
 import { loadReportSnapshot, type ReportSnapshot } from './reportDataverse'
 import { profileIsExcludedFromReports, reportRowIsArchived } from './reportEligibility'
 import { GLENDALE_DATA_NEEDS, GLENDALE_REQUIREMENTS, GLENDALE_SECTIONS } from './glendalePlan'
-import { glendaleDemographics } from './glendaleDemographics'
+import { glendaleDemographics, type GlendaleDemographicPerson } from './glendaleDemographics'
 import type { ReportMappings } from './reportMappings'
 import type { LegacyReportResult, ReportRow } from './reportTypes'
 
@@ -70,6 +70,26 @@ export async function calculateGlendaleReport(snapshot: ReportSnapshot, start: s
     const id = parent.get(key(enrollment.RecordID)) || '', client = clients.get(id)
     return client && !reportRowIsArchived(client) && !profileIsExcludedFromReports(client) && !reportRowIsArchived(enrollment) ? { id, client } : null
   }
+  const cells = new WeakMap<ReportRow, (column: string) => ReportRow[]>()
+  result.cellEvidence = (_dataset, row, column) => cells.get(row)?.(column) ?? []
+  function addRow(name: string, row: ReportRow, resolve: (column: string) => ReportRow[]) {
+    result.datasets[name].rows!.push(row); cells.set(row, resolve)
+  }
+  const individual = (entry: Candidate): ReportRow => ({
+    ClientID: entry.clientId, ClientName: [entry.client.first_name, entry.client.last_name].filter(Boolean).join(' '), ClientDOB: entry.client.dob,
+    EnrollmentID: entry.enrollment.RecordID, Program: entry.enrollment.Program,
+    ProgramStartDate: entry.enrollment.ServiceStartDate, ProgramEndDate: entry.enrollment.ServiceEndDate, CountDate: reportDate(entry.when), Contribution: 1,
+  })
+  function addDemographics(name: string, month: GlendaleMonth, entries: Array<GlendaleDemographicPerson & { source: ReportRow }>, household: boolean) {
+    const groups = new Map<string, ReportRow[]>()
+    const categories = glendaleDemographics(entries, household, (entry, dimension, category, column) => {
+      for (const label of [category, 'Total']) {
+        const key = JSON.stringify([dimension, label, column]), records = groups.get(key) || []
+        records.push(entry.source); groups.set(key, records)
+      }
+    })
+    for (const row of categories) addRow(name, { ...month, ...row }, column => groups.get(JSON.stringify([row.Demographic, row.Category, column])) || [])
+  }
   const counts: Candidate[] = []
   if (!result.datasets.Glendale_Individuals.unavailable) {
     const services = index(snapshot.tables.Services, 'RecordID', 'Services')
@@ -114,8 +134,10 @@ export async function calculateGlendaleReport(snapshot: ReportSnapshot, start: s
     }
     for (const month of months) {
       const from = reportDay(month.PeriodStart)!, through = reportDay(month.PeriodEnd)!, fiscal = reportDay(glendaleFiscalStart(month.PeriodStart))!, matched = counts.filter((entry) => entry.when >= from && entry.when <= through)
-      result.datasets.Glendale_Individuals.rows!.push({ ...month, IndividualsServed: matched.length, FiscalYearToDate: counts.filter((entry) => entry.fiscal === fiscal && entry.when <= through).length })
-      result.datasets.Glendale_IndividualDemographics.rows!.push(...glendaleDemographics(matched.map((entry) => ({ client: entry.client, when: entry.when })), false).map((row) => ({ ...month, ...row })))
+      const year = counts.filter(entry => entry.fiscal === fiscal && entry.when <= through)
+      addRow('Glendale_Individuals', { ...month, IndividualsServed: matched.length, FiscalYearToDate: year.length },
+        column => (column === 'FiscalYearToDate' ? year : matched).map(individual))
+      addDemographics('Glendale_IndividualDemographics', month, matched.map(entry => ({ client: entry.client, when: entry.when, source: individual(entry) })), false)
     }
   }
 
@@ -155,13 +177,17 @@ export async function calculateGlendaleReport(snapshot: ReportSnapshot, start: s
     for (const { householdId, candidate, head } of householdCounts.values()) log('Households', households.get(householdId)!, 'First July-June household count (current-membership snapshot).', head ? key(head.document_id) : '', candidate.when)
     for (const month of months) {
       const from = reportDay(month.PeriodStart)!, through = reportDay(month.PeriodEnd)!, fiscal = reportDay(glendaleFiscalStart(month.PeriodStart))!, all = [...householdCounts.values()], matched = all.filter(({ candidate }) => candidate.when >= from && candidate.when <= through)
-      result.datasets.Glendale_Households.rows!.push({ ...month, HouseholdsServed: matched.length, FiscalYearToDate: all.filter(({ candidate }) => candidate.fiscal === fiscal && candidate.when <= through).length })
-      result.datasets.Glendale_HouseholdDemographics.rows!.push(...glendaleDemographics(matched.map(({ candidate, head }) => ({ client: head, when: candidate.when })), true).map((row) => ({ ...month, ...row })))
+      const year = all.filter(({ candidate }) => candidate.fiscal === fiscal && candidate.when <= through)
+      const evidence = (entry: typeof all[number]) => ({ HouseholdID: entry.householdId, HeadClientID: entry.head?.document_id, HeadName: [entry.head?.first_name, entry.head?.last_name].filter(Boolean).join(' '), ...individual(entry.candidate) })
+      addRow('Glendale_Households', { ...month, HouseholdsServed: matched.length, FiscalYearToDate: year.length },
+        column => (column === 'FiscalYearToDate' ? year : matched).map(evidence))
+      addDemographics('Glendale_HouseholdDemographics', month, matched.map(entry => ({ client: entry.head, when: entry.candidate.when, source: evidence(entry) })), true)
     }
   }
 
   if (!result.datasets.Glendale_BedNights.unavailable) {
     const stays = index(snapshot.tables.BedEnrollment, 'RecordID', 'Bed Enrollment'), intervals = new Map<string, Array<[number, number]>>()
+    const bedRows = new Map(months.map(month => [month.Month, [] as ReportRow[]]))
     const totals = new Map(months.map((month) => [month.Month, 0]))
     for (const stay of stays.values()) {
       if (reportRowIsArchived(stay)) continue
@@ -177,11 +203,12 @@ export async function calculateGlendaleReport(snapshot: ReportSnapshot, start: s
       for (const month of months) {
         const nights = Math.max(0, Math.min(clippedTo, reportDay(month.PeriodEnd)! + 1) - Math.max(clippedFrom, reportDay(month.PeriodStart)!))
         totals.set(month.Month, totals.get(month.Month)! + nights)
+        if (nights) bedRows.get(month.Month)!.push({ ClientID: person.id, EnrollmentID: enrollment.RecordID, BedEnrollmentID: stay.RecordID, CheckInDate: stay.CheckInDate, CheckOutDate: stay.CheckOutDate, Contribution: nights })
         if (nights) log('Bed nights', stay, `${nights} completed Faith House bed night(s) in ${month.Month}.`, person.id, clippedFrom)
       }
       await checkpoint('Calculating Faith House bed nights...')
     }
-    result.datasets.Glendale_BedNights.rows = months.map((month) => ({ ...month, BedNights: totals.get(month.Month)! }))
+    for (const month of months) addRow('Glendale_BedNights', { ...month, BedNights: totals.get(month.Month)! }, () => bedRows.get(month.Month)!)
   }
   result.datasets.Glendale_Audit = { rows: audit }
   result.warnings.push('Faith House Shelter only in displayed counts; no funder filter. All programs are considered for fiscal-year person deduplication. July 1 resets the year, continuing enrollments count again, and an initial DV Outreach count permits one later transfer count. DV Outreach history uses actual Services dates, as in DES.')
@@ -201,6 +228,6 @@ export async function runGlendaleReport(parameters: Record<string, unknown>, map
   const snapshot = await loadReportSnapshot(GLENDALE_REQUIREMENTS, mappings, signal, progress, {
     Services: { startField: 'DateofService', from: glendaleFiscalStart(start), toExclusive },
     BedEnrollment: { startField: 'CheckInDate', endField: 'CheckOutDate', from: start, toExclusive },
-  })
+  }, { Client_Profile: ['first_name', 'last_name'] })
   return calculateGlendaleReport(snapshot, start, end, signal, progress, today)
 }

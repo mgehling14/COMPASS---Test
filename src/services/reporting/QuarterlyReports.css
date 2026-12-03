@@ -64,3 +64,12 @@
 @media print { .reporting-workspace .quarterly-output .quarterly-hidden { display: block; } .quarterly-tabs, .quarterly-output .legacy-report-actions, .quarterly-link, .quarterly-downloads, .quarterly-dialog { display: none !important; } .quarterly-sheet { break-inside: auto; } .reporting-workspace .quarterly-output table { min-width: 0; } .reporting-workspace .quarterly-output .legacy-report-scroll { overflow: visible; } }
 
 @media print { .reporting-workspace .quarterly-summary { display:block !important; } .reporting-workspace .quarterly-summary-grid > div:first-child { display:none; } .reporting-workspace .quarterly-summary-grid { display:block; } }
+
+.reporting-workspace .quarterly-value-link { color: var(--report-accent); border: 0; border-radius: 2px; background: transparent; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .16em; }
+.quarterly-pager { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: 1rem; font-size: .85rem; }
+.reporting-workspace .quarterly-detail-grid { margin-top: .75rem; max-height: 52vh; overflow: auto; border: 1px solid var(--report-line); border-radius: 6px; }
+.reporting-workspace .quarterly-detail-grid table { margin: 0; }
+.reporting-workspace .quarterly-detail-grid th { position: sticky; top: 0; }
+.reporting-workspace .quarterly-detail-grid th button { border: 0; background: transparent; color: var(--report-ink); padding: 0; font: inherit; text-transform: none; white-space: nowrap; cursor: pointer; }
+.reporting-workspace .quarterly-detail-grid td { padding: 7px 10px; }
+@media print { .reporting-workspace .quarterly-value-link { text-decoration: none; color: inherit; } }

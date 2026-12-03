@@ -102,6 +102,7 @@ import {
 } from './services/shelterScreening'
 import {
   createVocaFormResponse,
+  loadVocaFormDetailRecord,
   VOCA_FORM_FIELD_DEFINITIONS,
   VOCA_FORMS_TABLE_ALIAS,
   listExistingVocaProgramEnrollmentIds,
@@ -1103,6 +1104,19 @@ const VOCA_DIRECT_CATEGORY_TO_FIELD: Record<string, string> = {
 
 function startsWithReachCenter(value: string): boolean {
   return normalize(value).startsWith(normalize('REACH Center'))
+}
+
+async function loadReportingServiceWithProgram(id: string) {
+  const service = await loadServicesDetailRecord(id)
+  const enrollmentId = service.values.cmps_programenrollment
+  if (!enrollmentId || !(service.values.cmps_clientresponsefeedback || service.values.cmps_wasinformationservicereceivedhelpful)) return service
+  try {
+    const enrollment = await loadProgramEnrollmentDetailRecord(enrollmentId)
+    if (normalizeGuidText(enrollment.id) === normalizeGuidText(enrollmentId)) {
+      return { ...service, values: { ...service.values, __reportEnrollmentProgram: enrollment.values.cmps_program } }
+    }
+  } catch { /* Keep the accessible service available when its parent cannot be verified. */ }
+  return service
 }
 
 function isReachCenterProgramEnrollment(
@@ -6422,6 +6436,31 @@ useEffect(() => {
     if (selectedHub) setSelectedHubPages((current) => ({ ...current, [selectedHub.id]: 'search' }))
   }
 
+  function reportRecordAccess(source: string) {
+    const sources = {
+      Client_Profile: ['client-profile', loadClientProfileDetailRecord],
+      ProgramEnrollment: ['program-enrollment', loadProgramEnrollmentDetailRecord],
+      BedEnrollment: ['bed-enrollment', loadBedEnrollmentDetailRecord],
+      Services: ['services', loadServicesDetailRecord],
+      Helpline: ['helpline', loadHelplineDetailRecord],
+      Event: ['event', loadEventDetailRecord],
+      ShelterScreening: ['shelter-screening', loadShelterScreeningDetailRecord],
+      VOCAForm: ['voca-form', loadVocaFormDetailRecord],
+      Household: ['household', loadHouseholdDetailRecord],
+    } as const
+    const entry = sources[source as keyof typeof sources]
+    if (!entry || !canViewReports) return
+    const [kind, load] = entry
+    const label = PRINT_FORM_NAMES[kind]
+    if (!label || !canAccessClientFormAction(label, 'view')) return
+    const canReadProgram = kind === 'services' && canAccessClientFormAction('Program Enrollment', 'view')
+    return {
+      label, load: canReadProgram ? loadReportingServiceWithProgram : load,
+      render: (detail: PrintRecordDetail) => renderPrintableRecord(kind, detail, false,
+        kind === 'services' ? canReadProgram && startsWithReachCenter(detail.values.__reportEnrollmentProgram || '') : undefined),
+    }
+  }
+
   function openImpactServiceRecord(record: ImpactServiceRecord): boolean {
     if (!selectedHub || !canAccessClientFormAction('Services', 'view')) return false
     setSelectedAppNav('programs')
@@ -9928,7 +9967,7 @@ useEffect(() => {
     </section>
   }
 
-  function renderPrintableRecord(kind: string, detail: PrintRecordDetail, printMode = true) {
+  function renderPrintableRecord(kind: string, detail: PrintRecordDetail, printMode = true, reportReachService?: boolean) {
     switch (kind) {
       case 'client-profile': return <ReadOnlyFormSections
                             fields={CLIENT_PROFILE_FIELDS.filter((fieldDef) => fieldDef.field !== 'cmps_picture')}
@@ -9953,7 +9992,9 @@ useEffect(() => {
                                 values={detail.values}
                                 sections={['Main', 'Service Details', 'Service Notes', 'VOCA Direct Services']}
                                 idPrefix={'print-' + kind + '-' + detail.id}
-                                isVisible={(field) => isServicesFieldVisible(field.field, detail.values as Record<string, string>, programEnrollmentsForClient)}
+                                isVisible={(field) => reportReachService !== undefined && ['cmps_clientresponsefeedback', 'cmps_wasinformationservicereceivedhelpful'].includes(field.field)
+                                  ? reportReachService
+                                  : isServicesFieldVisible(field.field, detail.values as Record<string, string>, programEnrollmentsForClient)}
                                 formatValue={(field, value) => formatServicesDetailValue(field.field, value)}
                               printMode={printMode} />
       case 'bed-enrollment': return <ReadOnlyFormSections
@@ -10972,7 +11013,7 @@ useEffect(() => {
           <section className={`hub-main${selectedAppNav === 'reports' && selectedReportsPage === 'reporting' ? ' hub-main--reporting' : ''}`}>
             {selectedAppNav === 'home' ? <HomeMessages state={homeMessages} /> : selectedAppNav === 'reports' ? selectedReportsPage === 'reporting' ? (
               <Suspense fallback={<p className="hint">Loading reports…</p>}>
-                <LegacyReportsPanel canManage={canAccessRoleAdmin && !isUserPreview} canView={canViewReports} />
+                <LegacyReportsPanel canManage={canAccessRoleAdmin && !isUserPreview} canView={canViewReports} recordAccess={reportRecordAccess} />
               </Suspense>
             ) : (
               <>
