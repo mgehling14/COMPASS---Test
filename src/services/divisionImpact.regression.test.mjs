@@ -44,7 +44,7 @@ test('Division loader combines canonical authorized programs, clients and classi
 function panel(options={},comparison='clients') {
   const key=JSON.stringify([true,data.programs.slice().sort().join('|'),data.programs.slice().sort().join('|'),'month']), states=['month',null,{key,data},null,null,comparison,''],updates=[],effects=[];let index=0
   const Component=load('./DivisionImpactPanel.tsx',{
-    react:{...React,useState:()=>{const i=index++;return[states[i],value=>updates.push({i,value})]},useMemo:read=>read(),useCallback:fn=>fn,useEffect:fn=>effects.push(fn)},
+    react:{...React,useRef:value=>({current:value}),useState:()=>{const i=index++;return[states[i],value=>updates.push({i,value})]},useMemo:read=>read(),useCallback:fn=>fn,useEffect:fn=>effects.push(fn)},
     './impactWorkbook':{exportServiceWorkbook:async()=>{}},'./divisionImpact':{loadDivisionImpact:async()=>data},'./divisionImpactModel':model,'./programImpactModel':demographic,'./impactCohorts':cohorts,
     './ImpactBars':{__esModule:true,default:load('./ImpactBars.tsx').default},'./ImpactPie':{__esModule:true,default:load('./ImpactPie.tsx').default},
     './ImpactPdfButton':{__esModule:true,default:()=>null},'./ProgramImpactDetail':{__esModule:true,default:()=>null},
@@ -74,4 +74,12 @@ test('Division suppresses results and loads when access is missing, loading or f
     const labelButton=nodes.find(n=>n.type==='button'&&n.props.children==='Service Counts');labelButton.props.onClick();assert.deepEqual(h.updates.at(-1),{i:5,value:'services'});
     const reach=chart.props.items.find(r=>r.label==='REACH Center'),dv=chart.props.items.find(r=>r.label==='Autumn House');assert.equal(reach.color,'#008c99');assert.equal(dv.color,'#7d256e');
   }
+})
+
+test('Division demographics share a three-card row and cohorts use program-specific plum/teal, forest and lime',()=>{
+ const nodes=elements(panel().tree),demographics=nodes.find(n=>n.props.className==='impact-charts impact-demographic-charts');assert.ok(demographics);assert.equal(elements(demographics).filter(n=>['Age','Gender','Client Special Classification'].includes(n.props.title)).length,3)
+ const segments=nodes.filter(n=>n.type==='button'&&n.props.style&&'flex' in n.props.style)
+ assert.deepEqual(segments.filter(n=>n.props['aria-label'].startsWith('REACH Center:')).map(n=>n.props.style.background),['#008c99','#096052','#bbd63d'])
+ assert.deepEqual(segments.filter(n=>n.props['aria-label'].startsWith('Autumn House:')).map(n=>n.props.style.background),['#7d256e','#096052','#bbd63d'])
+ for(const segment of segments)assert.ok(segment.props['data-tooltip'])
 })

@@ -4,7 +4,7 @@ const normalize = (value: string) => value.trim().toLowerCase()
 export const isReachImpactProgram = (program: string) => ['reach center', 'reach sv', 'sv helpline', '125570005'].includes(normalize(program))
 export const isPhoneImpactMethod = (value: string) => ['phone', '125570001'].includes(normalize(value))
 
-export const REACH_HELPLINE_END = '2027-10-01'
+export const REACH_HELPLINE_END = '2026-11-01'
 export const REACH_TRANSITION_START = '2026-10-01'
 export function normalizeImpactTime(value = '') {
   const match = value.trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i)

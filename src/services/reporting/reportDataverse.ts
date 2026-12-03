@@ -4,7 +4,7 @@ import { ensureAuthToken, getAuthToken } from '../auth'
 import { readDataverseRecordPages } from '../dataverseRecordPages'
 import { DEFAULT_REPORT_MAPPINGS, legacyDemographicLabel, legacyLabel, mappingField, type ReportMappings } from './reportMappings'
 import type { ReportRow } from './reportTypes'
-import { PROFILE_REPORT_EXCLUSION_COLUMN, REPORT_ARCHIVE_COLUMN, profileReportExclusionFilter, profileIsExcludedFromReports, reportArchiveFilter, reportRowIsArchived } from './reportEligibility'
+import { PROFILE_REPORT_LAST_NAME_COLUMN, PROFILE_REPORT_EXCLUSION_COLUMN, REPORT_ARCHIVE_COLUMN, profileReportExclusionFilter, profileIsExcludedFromReports, reportArchiveFilter, reportRowIsArchived } from './reportEligibility'
 
 export type ReportSchema = { LogicalName: string; PrimaryIdAttribute: string; Attributes: Array<{ LogicalName: string; AttributeType: string; AttributeTypeName?: { Value: string } }> }
 export type ReportSnapshot = { tables: Record<string, ReportRow[]>; unavailable: Record<string, string>; unavailableFields?: Record<string, string>; recordSources?: Record<string, string>; displayIds: Record<string, string>; warnings: string[] }
@@ -188,7 +188,7 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
       const wanted = new Set(required[name] || (name === 'Client_Profile' ? ['document_id'] : ['RecordID', 'Program']))
       if (name === 'ProgramEnrollment') { wanted.add('RecordID'); wanted.add('Program') }
       const physical = new Set<string>(['cmps_recordid', REPORT_ARCHIVE_COLUMN])
-      if (name === 'Client_Profile') physical.add(PROFILE_REPORT_EXCLUSION_COLUMN)
+      if (name === 'Client_Profile') { physical.add(PROFILE_REPORT_EXCLUSION_COLUMN); physical.add(PROFILE_REPORT_LAST_NAME_COLUMN) }
       for (const legacy of wanted) {
         const field = mappingField(mapping, legacy)
         if (!field) throw new Error(`Map legacy column ${name}.${legacy} in Report Mapping Setup.`)

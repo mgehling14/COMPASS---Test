@@ -9,7 +9,7 @@ const require=createRequire(import.meta.url)
 const walk=n=>Array.isArray(n)?n.flatMap(walk):React.isValidElement(n)?[n,...walk(n.props.children)]:[]
 function harness(role){
   const states=[],panels=new Map();let cursor=0
-  const hooks={...React,useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v}]},useEffect(){},useMemo:fn=>fn(),useCallback:fn=>fn}
+  const hooks={...React,useRef:value=>({current:value}),useState(initial){const i=cursor++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v}]},useEffect(){},useMemo:fn=>fn(),useCallback:fn=>fn}
   const exports={},code=ts.transpileModule(readFileSync(new URL('./ImpactManagementPanel.tsx',import.meta.url),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2023}}).outputText
   new Function('require','exports',code)(name=>{if(name==='react')return hooks;if(name==='./impactAccess')return {impactSections};if(name.startsWith('./')){if(!panels.has(name))panels.set(name,()=>null);return {__esModule:true,default:panels.get(name)}}return require(name)},exports)
   const render=()=>{cursor=0;return exports.default({reportRole:role,staffName:'Jacey',authorizedPrograms:['Autumn House'],canViewTeamServices:role!=='staff',canViewProgramImpact:role!=='staff',programsLoading:false,programsError:''})}

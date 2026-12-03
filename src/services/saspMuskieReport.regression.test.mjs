@@ -409,7 +409,7 @@ function connectorHarness({ missingExclusion = false, failPage = false, suppleme
   for (const name of names) {
     const mapping = mappings[name]
     const fields = [...plan.SASP_MUSKIE_REQUIREMENTS[name], ...(supplemental ? plan.SASP_MUSKIE_OPTIONAL_FIELDS[name] || [] : [])].map((legacy) => mapping.fields[legacy]).filter((field) => !field.startsWith('$'))
-    const physical = [...new Set(['cmps_recordid', 'cmps_isarchived', ...fields, ...['clientLookup', 'enrollmentLookup'].map((key) => mapping[key]).filter(Boolean), ...(name === 'Client_Profile' && !missingExclusion ? ['cmps_excludefromreports'] : [])])]
+    const physical = [...new Set(['cmps_recordid', 'cmps_isarchived', ...fields, ...['clientLookup', 'enrollmentLookup'].map((key) => mapping[key]).filter(Boolean), ...(name === 'Client_Profile' && !missingExclusion ? ['cmps_excludefromreports','cmps_lastname'] : [])])]
     schemas[mapping.alias] = {
       LogicalName: primary[name].replace(/id$/, ''), PrimaryIdAttribute: primary[name],
       Attributes: physical.map((field) => ['cmps_victimtype1', 'cmps_relationshiptoabuser', 'cmps_clientspecialclassification1', 'cmps_disability'].includes(field) ? { LogicalName: field, AttributeType: 'Virtual', AttributeTypeName: { Value: 'MultiSelectPicklistType' } } : { LogicalName: field, AttributeType: field === mapping.clientLookup || field === mapping.enrollmentLookup ? 'Lookup' : field === 'cmps_dateofbirth' || field === 'cmps_dateofservice' ? 'DateTime' : optionLabels[field] ? 'Picklist' : field === 'cmps_minutes' ? 'Decimal' : 'String' }),

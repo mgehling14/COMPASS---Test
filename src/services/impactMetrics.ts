@@ -1,3 +1,4 @@
+import { profileIsExcludedFromReports } from './reporting/reportEligibility'
 import { getClient } from '@microsoft/power-apps/data'
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo'
 import { ensureAuthToken, getAuthToken } from './auth'
@@ -8,7 +9,7 @@ import { impactPeriodRange, summarizeImpact, type ImpactHelplineRecord, type Imp
 export { impactPeriodRange, summarizeImpact } from './impactMath'
 export type { ImpactPeriod, ImpactMetrics, ImpactServiceRecord, ImpactHelplineRecord } from './impactMath'
 
-export type ImpactClientSummary = { id: string; recordId: string; name: string }
+export type ImpactClientSummary = { id: string; recordId: string; name: string; excludedFromReports?: boolean }
 export type ImpactEnrollmentSummary = { id: string; clientId: string; program: string }
 
 const SERVICE_TABLE = 'cmps_serviceses'
@@ -67,7 +68,13 @@ async function loadStaffImpactUncached(staffName: string, period: ImpactPeriod, 
     return { id: cleanId(row.cmps_servicesid), recordId: String(row.cmps_recordid || '').trim(), date: String(row.cmps_dateofservice || '').slice(0, 10), category: getLabel(row, 'cmps_servicecategory') || 'Uncategorized', service: getLabel(row, 'cmps_service') || 'Unspecified', minutes: Math.max(0, Number(row.cmps_minutes) || 0), contactMethod: getLabel(row, 'cmps_meetingmode'), serviceTime: String(row.cmps_time || ''), enrollmentId, clientId: '', clientRecordId: '', clientName: '', program: '' }
   }).filter((row) => row.id)
   const calls = helplineRows.filter((row) => String(row.cmps_createdby || '').trim().toLocaleLowerCase() === staff.toLocaleLowerCase() && Number(row.cmps_isarchived) !== 125570000).map((row): ImpactHelplineRecord => ({ id: cleanId(row.cmps_helplineid), recordId: String(row.cmps_recordid || '').trim(), date: String(row.cmps_dateofcontact || '').slice(0, 10), contactType: getLabel(row, 'cmps_contacttype') || 'Helpline call', program: getLabel(row, 'cmps_program'), clientId: cleanId(row._cmps_cpid_value) })).filter((row) => row.id)
-  return { ...summarizeImpact(services, calls), clientsServed: 0, clientCountReady: false, callCountReady: false }
+  // Resolve eligibility before publishing any totals, so excluded clients never flash in aggregates.
+  const enrollments = await loadImpactEnrollmentDetails(services, signal)
+  const byEnrollment = new Map(enrollments.map((row) => [row.id, row]))
+  const linked = services.map((row) => { const enrollment = byEnrollment.get(row.enrollmentId); return enrollment ? { ...row, clientId: enrollment.clientId, program: enrollment.program } : row })
+  const profiles = await loadImpactClientDetails([...linked, ...calls], signal)
+  const excluded = new Set(profiles.filter((row) => row.excludedFromReports).map((row) => row.id))
+  return { ...summarizeImpact(linked.filter((row) => !excluded.has(row.clientId)), calls.filter((row) => !excluded.has(row.clientId))), clientsServed: 0, clientCountReady: false, callCountReady: false }
 }
 
 export function loadStaffImpact(staffName: string, period: ImpactPeriod, signal: AbortSignal): Promise<ImpactMetrics> {
@@ -75,13 +82,13 @@ export function loadStaffImpact(staffName: string, period: ImpactPeriod, signal:
   return readSharedCachedImpact(impactCache, key, signal, (requestSignal) => loadStaffImpactUncached(staffName, period, requestSignal))
 }
 
-export function loadImpactClientDetails(services: ImpactServiceRecord[], signal: AbortSignal): Promise<ImpactClientSummary[]> {
+export function loadImpactClientDetails(services: ReadonlyArray<{ clientId: string }>, signal: AbortSignal): Promise<ImpactClientSummary[]> {
   const clientIds = [...new Set(services.map((row) => cleanId(row.clientId)).filter(Boolean))].sort()
   if (!clientIds.length) return Promise.resolve([])
   const key = clientIds.join('|')
   return readSharedCachedImpact(clientDetailsCache, key, signal, async (requestSignal) => {
-    const clients = (await Promise.all(chunks(clientIds).map((ids) => readRows(CLIENT_TABLE, { '$select': 'cmps_clientprofileid,cmps_recordid,cmps_name,cmps_middlename,cmps_lastname', '$filter': idsFilter('cmps_clientprofileid', ids) }, requestSignal)))).flat()
-    return clients.map((row) => ({ id: cleanId(row.cmps_clientprofileid), recordId: String(row.cmps_recordid || '').trim(), name: [row.cmps_name, row.cmps_middlename, row.cmps_lastname].filter(Boolean).join(' ').trim() }))
+    const clients = (await Promise.all(chunks(clientIds).map((ids) => readRows(CLIENT_TABLE, { '$select': 'cmps_clientprofileid,cmps_recordid,cmps_name,cmps_middlename,cmps_lastname,cmps_excludefromreports', '$filter': idsFilter('cmps_clientprofileid', ids) }, requestSignal)))).flat()
+    return clients.map((row) => ({ id: cleanId(row.cmps_clientprofileid), recordId: String(row.cmps_recordid || '').trim(), name: [row.cmps_name, row.cmps_middlename, row.cmps_lastname].filter(Boolean).join(' ').trim(), excludedFromReports: profileIsExcludedFromReports(row) }))
   })
 }
 

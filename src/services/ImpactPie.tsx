@@ -8,13 +8,13 @@ function describeArc(cx: number, cy: number, radius: number, start: number, end:
   }
   return `M ${cx} ${cy} L ${x1} ${y1} A ${radius} ${radius} 0 ${end - start > 180 ? 1 : 0} 1 ${x2} ${y2} Z`
 }
-export default function ImpactPie({ title, slices, total, valueLabel, onPick, totalLabel = 'total', limit = Infinity }: { title: string; slices: ImpactSlice[]; total: number; valueLabel: (value: number) => string; onPick: (label: string) => void; totalLabel?: string; limit?: number }) {
+export default function ImpactPie({ title, slices, total, valueLabel, onPick, totalLabel = 'total', limit = Infinity, description }: { title: string; slices: ImpactSlice[]; total: number; valueLabel: (value: number) => string; onPick: (label: string) => void; totalLabel?: string; limit?: number; description?: string }) {
   const ranked = slices.filter((slice) => slice.value > 0).sort((a, b) => b.value - a.value)
   const visible = ranked.slice(0, limit)
   if (ranked.length > limit) visible.push({ label: 'Other (view records)', value: ranked.slice(limit).reduce((sum, slice) => sum + slice.value, 0), color: '#999' })
   let angle = 0
   return <section className="impact-chart-card">
-    <header><p className="eyebrow">Breakdown</p><h3>{title}</h3></header>
+    <header><p className="eyebrow">Breakdown</p><h3 tabIndex={description ? 0 : undefined} data-tooltip={description} aria-description={description}>{title}</h3></header>
     {visible.length ? <div className="impact-chart-layout">
       <svg className="impact-pie" viewBox="0 0 200 200" role="img" aria-label={`${title} pie chart`}>
         {visible.map((slice) => {

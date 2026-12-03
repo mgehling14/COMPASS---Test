@@ -24,9 +24,9 @@ test('Only REACH phone services with a linked client/date count; numeric Phone a
 test('Transition-year REACH/SV Helpline rows are retained while other programs preserve distinct Helpline records', () => {
   const helpline = (overrides = {}) => ({ id: 'h1', recordId: 'HL-1', program: 'Autumn House', date: '2026-12-01', contactType: 'Phone Call', clientId: 'c1', ...overrides })
   const result = calls.combineImpactCalls([service()], [helpline(), helpline({ id: 'copy' }), helpline({ id: 'h2', recordId: 'HL-2', program: 'DV Outreach' }), helpline({ id: 'legacy', recordId: 'HL-LEGACY', program: 'SV Helpline' }), helpline({ id: 'reach', recordId: 'HL-REACH', program: 'REACH Center' }), helpline({ id: 'numeric', recordId: 'HL-RAW', program: '125570005' })])
-  assert.equal(result.length, 6)
+  assert.equal(result.length, 3)
   assert.equal(result.filter((row) => row.source === 'reach-service').length, 1)
-  assert.deepEqual(result.filter((row) => row.source !== 'reach-service').map((row) => row.recordId), ['HL-1', 'HL-2', 'HL-LEGACY', 'HL-REACH', 'HL-RAW'])
+  assert.deepEqual(result.filter((row) => row.source !== 'reach-service').map((row) => row.recordId), ['HL-1', 'HL-2'])
 })
 
 const require = createRequire(import.meta.url)
@@ -45,7 +45,7 @@ test('My Impact waits for enrollment links, then applies the same REACH client/d
   const pending = new Promise((resolve) => { resolveLinks = resolve })
   const initial = { services: [service({ clientId: '', program: '' })], calls: [{ id: 'legacy', recordId: 'HL-LEGACY', program: 'SV Helpline', date: '2026-12-01', clientId: '', contactType: 'Phone Call' }], totalHours: .5, clientsServed: 0, clientCountReady: false, callCountReady: false }
   const mocks = {
-    react: { ...React, useState: (initial) => { const index = stateIndex++; states[index] = initial; return [initial, (update) => { states[index] = typeof update === 'function' ? update(states[index]) : update }] }, useEffect: (effect) => effects.push(effect), useMemo: (read) => read() },
+    react: { ...React, useRef: (value) => ({ current: value }), useState: (initial) => { const index = stateIndex++; states[index] = initial; return [initial, (update) => { states[index] = typeof update === 'function' ? update(states[index]) : update }] }, useEffect: (effect) => effects.push(effect), useMemo: (read) => read() },
     './impactMetrics': { loadStaffImpact: async () => initial, loadImpactEnrollmentDetails: () => pending, loadImpactClientDetails: async () => [] },
     './services': { prefetchServicesDetailRecords: () => {} }, './helpline': { prefetchHelplineDetailRecords: () => {} }, './clientProfile': { prefetchClientProfileDetailRecords: () => {} }, './impactCallMath': calls, './impactAccess': access,
   }
@@ -59,9 +59,9 @@ test('My Impact waits for enrollment links, then applies the same REACH client/d
   resolveLinks([{ id: 'e1', clientId: 'c1', program: 'REACH Center' }])
   await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
   assert.equal(states[1].callCountReady, true)
-  assert.equal(states[1].calls.length, 2)
-  assert.equal(states[1].calls[1].source, 'reach-service')
-  assert.equal(states[1].calls[1].services[0].id, 's1')
+  assert.equal(states[1].calls.length, 1)
+  assert.equal(states[1].calls[0].source, 'reach-service')
+  assert.equal(states[1].calls[0].services[0].id, 's1')
 })
 test('My Impact REACH call drilldown opens Services and never misroutes to Helpline', () => {
   const List = component('./ImpactCallRecords.tsx', {}), opened = [], closed = []

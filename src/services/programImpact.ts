@@ -1,3 +1,4 @@
+import { profileIsExcludedFromReports } from './reporting/reportEligibility'
 import { readImpactRows } from './impactMetrics'
 import { impactPeriodRange, type ImpactPeriod } from './impactMath'
 import { readSharedCachedImpact } from './impactLoadCache'
@@ -6,7 +7,7 @@ import { excludeArchived } from './archive'
 import { PROGRAM_ENROLLMENT_FIELDS } from './programEnrollment'
 import { CLIENT_PROFILE_FIELDS } from './clientProfile'
 import { HELPLINE_PROGRAM_OPTIONS, HELPLINE_CONTACT_TYPE_OPTIONS, HELPLINE_CALLOUTCOME_OPTIONS } from './helpline'
-import { combineImpactCalls, isReachImpactProgram } from './impactCallMath'
+import { combineImpactCalls, isReachImpactProgram, REACH_HELPLINE_END, REACH_TRANSITION_START } from './impactCallMath'
 import { normalizeImpact, programImpactChoiceLabels, type ProgramImpactData, type ProgramImpactClient, type ProgramImpactBed } from './programImpactModel'
 
 export type ProgramImpactScope = { staffName: string; canViewTeam: boolean; authorizedPrograms: string[]; allowedStaff?: string[] }
@@ -38,21 +39,25 @@ export async function loadProgramImpact(scope: ProgramImpactScope, requestedProg
     const end = new Date(`${toExclusive}T00:00:00Z`); end.setUTCDate(end.getUTCDate() - 1)
     const staffFilter = scope.allowedStaff !== undefined ? (scope.allowedStaff.length ? ` and (${scope.allowedStaff.map((name) => `cmps_createdby eq '${name.trim().replaceAll("'", "''")}'`).join(' or ')})` : ' and false') : scope.canViewTeam ? '' : ` and cmps_createdby eq '${scope.staffName.trim().replaceAll("'", "''")}'`
     const callProgram = isReachImpactProgram(program) ? 'SV Helpline' : program
-    const callValue = isReachImpactProgram(program) && from >= '2027-10-01' ? -1 : HELPLINE_PROGRAM_OPTIONS.indexOf(callProgram)
-    const [services, enrollmentRows, callRows] = await Promise.all([
+    const callValue = isReachImpactProgram(program) && (from >= REACH_HELPLINE_END || toExclusive <= REACH_TRANSITION_START) ? -1 : HELPLINE_PROGRAM_OPTIONS.indexOf(callProgram)
+    const [rawServices, enrollmentRows, callRows] = await Promise.all([
       loadServiceDrilldown({ staffName: scope.staffName, canViewTeam: scope.canViewTeam, allowedStaff: scope.allowedStaff, programs: [program] }, { startDate: from, endDate: end.toISOString().slice(0, 10) }, requestSignal),
       readImpactRows('cmps_programenrollment1s', { '$select': 'cmps_programenrollment1id,cmps_recordid,cmps_program,_cmps_clientid_value,cmps_clientspecialclassification1,cmps_isarchived', '$filter': excludeArchived(`cmps_program eq ${125570000 + PROGRAMS.indexOf(program)}`) }, requestSignal),
       callValue < 0 ? Promise.resolve([]) : readImpactRows('cmps_helplines', { '$select': 'cmps_helplineid,cmps_recordid,cmps_dateofcontact,cmps_contacttype,cmps_calloutcome1,cmps_timeofcontact,cmps_program,_cmps_cpid_value,cmps_createdby,cmps_isarchived', '$filter': excludeArchived(`cmps_program eq ${125570000 + callValue} and cmps_dateofcontact ge ${from} and cmps_dateofcontact lt ${toExclusive}${staffFilter}`) }, requestSignal),
     ])
     const enrollments = enrollmentRows.filter((row) => Number(row.cmps_isarchived) !== 125570000 && labels(row, 'cmps_program', PROGRAMS).some((value) => normalizeImpact(value) === normalizeImpact(program)))
     const byEnrollment = new Map(enrollments.map((row) => [id(row.cmps_programenrollment1id), row]))
-    const servedEnrollmentIds = new Set(services.map((row) => row.enrollmentId))
-    const clientIds = [...new Set(services.map((row) => row.clientId).filter(Boolean))]
+    const servedEnrollmentIds = new Set(rawServices.map((row) => row.enrollmentId))
+    const servedIds = [...new Set(rawServices.map((row) => row.clientId).filter(Boolean))]
+    const profileIds = [...new Set([...servedIds, ...callRows.map((row) => id(row._cmps_cpid_value)).filter(Boolean)])]
     const [clientRows, bedRows] = await Promise.all([
-      readChunks(clientIds, (ids) => readImpactRows('cmps_clientprofiles', { '$select': 'cmps_clientprofileid,cmps_recordid,cmps_name,cmps_middlename,cmps_lastname,cmps_dateofbirth,cmps_dateofbirthknown,cmps_race,cmps_ethnicity,cmps_gender,cmps_isarchived', '$filter': excludeArchived(ids.map((value) => `cmps_clientprofileid eq ${value}`).join(' or ')) }, requestSignal)),
+      readChunks(profileIds, (ids) => readImpactRows('cmps_clientprofiles', { '$select': 'cmps_clientprofileid,cmps_recordid,cmps_name,cmps_middlename,cmps_lastname,cmps_excludefromreports,cmps_dateofbirth,cmps_dateofbirthknown,cmps_race,cmps_ethnicity,cmps_gender,cmps_isarchived', '$filter': excludeArchived(ids.map((value) => `cmps_clientprofileid eq ${value}`).join(' or ')) }, requestSignal)),
       Promise.resolve([] as Array<Record<string, any>>),
     ])
-    const clientById = new Map(clientRows.filter((row) => Number(row.cmps_isarchived) !== 125570000).map((row) => [id(row.cmps_clientprofileid), row]))
+    const excluded = new Set(clientRows.filter(profileIsExcludedFromReports).map((row) => id(row.cmps_clientprofileid)))
+    const services = rawServices.filter((row) => !excluded.has(row.clientId))
+    const clientIds = servedIds.filter((clientId) => !excluded.has(clientId))
+    const clientById = new Map(clientRows.filter((row) => Number(row.cmps_isarchived) !== 125570000 && !excluded.has(id(row.cmps_clientprofileid))).map((row) => [id(row.cmps_clientprofileid), row]))
     const fallbackClients = new Map(services.map((row) => [row.clientId, row]))
     const clients = clientIds.map((clientId): ProgramImpactClient => {
       const row = clientById.get(clientId) || {}, fallback = fallbackClients.get(clientId)
@@ -64,7 +69,7 @@ export async function loadProgramImpact(scope: ProgramImpactScope, requestedProg
       const enrollmentId = id(row._cmps_programenrollment_value), enrollment = byEnrollment.get(enrollmentId)!, clientId = id(enrollment._cmps_clientid_value), person = clientById.get(clientId)
       return { id: id(row.cmps_bedenrollmentid), recordId: text(row.cmps_recordid), enrollmentId, enrollmentRecordId: text(enrollment.cmps_recordid), clientId, clientRecordId: text(person?.cmps_recordid), clientName: [person?.cmps_name, person?.cmps_middlename, person?.cmps_lastname].filter(Boolean).join(' ').trim(), program, checkIn: date(row.cmps_checkindate), checkOut: date(row.cmps_checkoutdate) }
     })
-    const calls = callRows.filter((row) => id(row.cmps_helplineid) && Number(row.cmps_isarchived) !== 125570000 && ownRow(row) && labels(row, 'cmps_program', HELPLINE_PROGRAM_OPTIONS).includes(callProgram) && date(row.cmps_dateofcontact) >= from && date(row.cmps_dateofcontact) < toExclusive).map((row) => ({ id: id(row.cmps_helplineid), recordId: text(row.cmps_recordid), date: date(row.cmps_dateofcontact), staff: text(row.cmps_createdby), time: text(row.cmps_timeofcontact), outcomes: labels(row, 'cmps_calloutcome1', HELPLINE_CALLOUTCOME_OPTIONS), contactType: labels(row, 'cmps_contacttype', HELPLINE_CONTACT_TYPE_OPTIONS).join('; ') || 'Not recorded', program: callProgram, clientId: id(row._cmps_cpid_value) }))
+    const calls = callRows.filter((row) => id(row.cmps_helplineid) && !excluded.has(id(row._cmps_cpid_value)) && Number(row.cmps_isarchived) !== 125570000 && ownRow(row) && labels(row, 'cmps_program', HELPLINE_PROGRAM_OPTIONS).includes(callProgram) && date(row.cmps_dateofcontact) >= from && date(row.cmps_dateofcontact) < toExclusive).map((row) => ({ id: id(row.cmps_helplineid), recordId: text(row.cmps_recordid), date: date(row.cmps_dateofcontact), staff: text(row.cmps_createdby), time: text(row.cmps_timeofcontact), outcomes: labels(row, 'cmps_calloutcome1', HELPLINE_CALLOUTCOME_OPTIONS), contactType: labels(row, 'cmps_contacttype', HELPLINE_CONTACT_TYPE_OPTIONS).join('; ') || 'Not recorded', program: callProgram, clientId: id(row._cmps_cpid_value) }))
     return { program, from, toExclusive, today, services, clients, calls: combineImpactCalls(services, calls), beds }
   })
 }

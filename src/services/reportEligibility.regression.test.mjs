@@ -16,9 +16,10 @@ function loader(dependencies = {}) {
 }
 const load = loader(), eligibility = load('reportEligibility'), { DEFAULT_REPORT_MAPPINGS: mappings } = load('reportMappings')
 const yes = 125570000, no = 125570001, guid = (n) => '00000000-0000-0000-0000-' + String(n).padStart(12, '0')
-test('only explicit Yes excludes profiles; No, null and other values are included, without name heuristics', () => {
+test('explicit Yes or exact Test surname excludes profiles; other names and unset flags remain eligible', () => {
   for (const value of [yes, String(yes), 'Yes', ' yes ']) assert.equal(eligibility.profileIsExcludedFromReports({ cmps_excludefromreports: value }), true)
-  for (const value of [no, String(no), null, undefined, '', 'No', 10]) assert.equal(eligibility.profileIsExcludedFromReports({ cmps_excludefromreports: value, cmps_name: 'Test', cmps_lastname: 'Test' }), false)
+  for (const name of ['Test','TEST',' test ']) assert.equal(eligibility.profileIsExcludedFromReports({cmps_lastname:name}),true)
+  for (const value of [no, String(no), null, undefined, '', 'No', 10]) assert.equal(eligibility.profileIsExcludedFromReports({ cmps_excludefromreports: value, cmps_name: 'Test', cmps_lastname: 'Testerman' }), false)
 })
 test('report archive/exclusion metadata must be verified; archive null is active and unknown archive value fails closed', () => {
   assert.throws(() => eligibility.reportArchiveFilter({ Attributes: [] }, 'table'), /cannot verify/)
@@ -32,17 +33,17 @@ function snapshotHarness({ missingArchive = '', missingFlag = false } = {}) {
   const calls = [], names = ['Client_Profile', 'ProgramEnrollment', 'Services', 'Helpline', 'VOCAForm', 'BedEnrollment', 'Event'], schemas = {}
   for (const name of names) {
     const mapping = mappings[name], logical = mapping.alias === 'cmps_clientprofiles' ? 'cmps_clientprofile' : 'logical_' + name.toLowerCase()
-    schemas[mapping.alias] = { LogicalName: logical, PrimaryIdAttribute: 'id_' + name.toLowerCase(), Attributes: [{ LogicalName: 'cmps_recordid', AttributeType: 'String' }, ...(!missingArchive || missingArchive !== name ? [{ LogicalName: 'cmps_isarchived', AttributeType: 'Picklist' }] : []), ...['clientLookup', 'enrollmentLookup'].filter((key) => mapping[key]).map((key) => ({ LogicalName: mapping[key], AttributeType: 'Lookup' })), ...(name === 'ProgramEnrollment' ? [{ LogicalName: 'cmps_program', AttributeType: 'Picklist' }] : []), ...(name === 'Client_Profile' && !missingFlag ? [{ LogicalName: 'cmps_excludefromreports', AttributeType: 'Picklist' }] : [])] }
+    schemas[mapping.alias] = { LogicalName: logical, PrimaryIdAttribute: 'id_' + name.toLowerCase(), Attributes: [{ LogicalName: 'cmps_recordid', AttributeType: 'String' }, ...(name === 'Client_Profile' ? [{LogicalName:'cmps_lastname',AttributeType:'String'}] : []), ...(!missingArchive || missingArchive !== name ? [{ LogicalName: 'cmps_isarchived', AttributeType: 'Picklist' }] : []), ...['clientLookup', 'enrollmentLookup'].filter((key) => mapping[key]).map((key) => ({ LogicalName: mapping[key], AttributeType: 'Lookup' })), ...(name === 'ProgramEnrollment' ? [{ LogicalName: 'cmps_program', AttributeType: 'Picklist' }] : []), ...(name === 'Client_Profile' && !missingFlag ? [{ LogicalName: 'cmps_excludefromreports', AttributeType: 'Picklist' }] : [])] }
   }
   const row = (name, n, fields = {}) => ({ [schemas[mappings[name].alias].PrimaryIdAttribute]: guid(n), cmps_recordid: 'ID-' + n, cmps_isarchived: no, ...fields })
   const parent = (name, cp, pe) => ({ ...(cp === undefined ? {} : { ['_' + mappings[name].clientLookup + '_value']: cp }), ...(pe === undefined ? {} : { ['_' + mappings[name].enrollmentLookup + '_value']: pe }) })
   const records = {
-    Client_Profile: [row('Client_Profile', 1, { cmps_excludefromreports: yes }), row('Client_Profile', 2, { cmps_excludefromreports: no, cmps_name: 'Test' }), row('Client_Profile', 3, { cmps_excludefromreports: null }), row('Client_Profile', 4, { cmps_isarchived: yes }), row('Client_Profile', 5)],
-    ProgramEnrollment: [row('ProgramEnrollment', 11, { ...parent('ProgramEnrollment', guid(1)), cmps_program: 100 }), row('ProgramEnrollment', 12, { ...parent('ProgramEnrollment', guid(2)), cmps_program: 100 }), row('ProgramEnrollment', 13, { ...parent('ProgramEnrollment', guid(3)), cmps_program: 100, cmps_isarchived: yes }), row('ProgramEnrollment', 14, { ...parent('ProgramEnrollment', guid(4)), cmps_program: 100 })],
-    Services: [row('Services', 21, parent('Services', undefined, guid(11))), row('Services', 22, parent('Services', undefined, guid(12))), row('Services', 23, parent('Services', undefined, guid(13))), row('Services', 24, { ...parent('Services', undefined, guid(12)), cmps_isarchived: yes })],
-    Helpline: [row('Helpline', 31, parent('Helpline', guid(1))), row('Helpline', 32, parent('Helpline', guid(2))), row('Helpline', 33), row('Helpline', 34, parent('Helpline', guid(4)))],
+    Client_Profile: [row('Client_Profile', 1, { cmps_excludefromreports: yes }), row('Client_Profile', 2, { cmps_excludefromreports: no, cmps_name: 'Test' }), row('Client_Profile', 3, { cmps_excludefromreports: null }), row('Client_Profile', 4, { cmps_isarchived: yes }), row('Client_Profile', 5), row('Client_Profile', 6, {cmps_lastname:' Test ',cmps_excludefromreports:no})],
+    ProgramEnrollment: [row('ProgramEnrollment', 16, { ...parent('ProgramEnrollment', guid(6)), cmps_program:100 }), row('ProgramEnrollment', 11, { ...parent('ProgramEnrollment', guid(1)), cmps_program: 100 }), row('ProgramEnrollment', 12, { ...parent('ProgramEnrollment', guid(2)), cmps_program: 100 }), row('ProgramEnrollment', 13, { ...parent('ProgramEnrollment', guid(3)), cmps_program: 100, cmps_isarchived: yes }), row('ProgramEnrollment', 14, { ...parent('ProgramEnrollment', guid(4)), cmps_program: 100 })],
+    Services: [row('Services', 26, parent('Services', undefined, guid(16))), row('Services', 21, parent('Services', undefined, guid(11))), row('Services', 22, parent('Services', undefined, guid(12))), row('Services', 23, parent('Services', undefined, guid(13))), row('Services', 24, { ...parent('Services', undefined, guid(12)), cmps_isarchived: yes })],
+    Helpline: [row('Helpline', 36, parent('Helpline', guid(6))), row('Helpline', 31, parent('Helpline', guid(1))), row('Helpline', 32, parent('Helpline', guid(2))), row('Helpline', 33), row('Helpline', 34, parent('Helpline', guid(4)))],
     VOCAForm: [row('VOCAForm', 41, parent('VOCAForm', guid(1))), row('VOCAForm', 42, parent('VOCAForm', guid(2))), row('VOCAForm', 43, parent('VOCAForm', guid(2), guid(13))), row('VOCAForm', 44, parent('VOCAForm', guid(1), guid(12)))],
-    BedEnrollment: [row('BedEnrollment', 51, parent('BedEnrollment', undefined, guid(11))), row('BedEnrollment', 52, parent('BedEnrollment', undefined, guid(12)))],
+    BedEnrollment: [row('BedEnrollment', 56, parent('BedEnrollment', undefined, guid(16))), row('BedEnrollment', 51, parent('BedEnrollment', undefined, guid(11))), row('BedEnrollment', 52, parent('BedEnrollment', undefined, guid(12)))],
     Event: [row('Event', 61), row('Event', 62, { cmps_isarchived: yes })],
   }
   const api = loader({ '@microsoft/power-apps/data': { getClient: () => ({ executeAsync: async ({ connectorOperation: op }) => {
@@ -75,6 +76,8 @@ test('archive and explicit exclusion cascade through real CP and PE links, never
   const query = h.calls.find((call) => call.parameters.entityName === 'cmps_clientprofiles').parameters
   assert.match(query.$filter, /cmps_excludefromreports ne 125570000/)
   assert.match(query.$select, /cmps_excludefromreports/)
+  assert.match(query.$select, /cmps_lastname/)
+  assert.match(query.$filter, /cmps_lastname ne 'Test'/)
   assert.ok(snapshot.warnings.some((warning) => /not treated as anonymous/.test(warning)))
 })
 test('missing CP marker makes all linked sections unavailable, while standalone active Events still load', async () => {

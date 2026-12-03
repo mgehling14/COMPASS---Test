@@ -444,7 +444,7 @@ function scopedSnapshotHarness({ wrongType = false, remap = false } = {}) {
     cmps_serviceses: { LogicalName: 'cmps_services', PrimaryIdAttribute: 'cmps_servicesid', Attributes: [['cmps_recordid', 'String'], ['cmps_programenrollment', 'Lookup'], [svcDate, wrongType ? 'String' : 'DateTime'], ['cmps_minutes', 'Integer'], ['cmps_isarchived', 'Picklist']] },
     cmps_bedenrollments: { LogicalName: 'cmps_bedenrollment', PrimaryIdAttribute: 'cmps_bedenrollmentid', Attributes: [['cmps_recordid', 'String'], ['cmps_programenrollment', 'Lookup'], ['cmps_checkindate', 'DateTime'], ['cmps_checkoutdate', 'DateTime'], ['cmps_isarchived', 'Picklist']] },
   }
-  schemas.cmps_clientprofiles.Attributes.push(['cmps_excludefromreports', 'Picklist'])
+  schemas.cmps_clientprofiles.Attributes.push(['cmps_excludefromreports', 'Picklist'], ['cmps_lastname','String'])
   for (const schema of Object.values(schemas)) schema.Attributes = schema.Attributes.map(([LogicalName, AttributeType]) => ({ LogicalName, AttributeType }))
   const mappings = structuredClone(load('reportMappings').DEFAULT_REPORT_MAPPINGS)
   mappings.Services.fields.DateofService = svcDate

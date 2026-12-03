@@ -17,7 +17,6 @@ export default function ServiceDrilldownPanel({ allowedStaff, staffName, canView
   const [selectedStaff, setSelectedStaff] = useState<string[] | null>(null)
   const [exportError, setExportError] = useState('')
   const staffKey = JSON.stringify(allowedStaff)
-  const [expanded, setExpanded] = useState(true)
   const [selectedProgram, setSelectedProgram] = useState('all')
   const [dateRange, setDateRange] = useState(defaultServiceDrilldownDates)
   const { startDate, endDate } = dateRange
@@ -27,7 +26,7 @@ export default function ServiceDrilldownPanel({ allowedStaff, staffName, canView
   const requestKey = JSON.stringify([staffName, canViewTeam, scopeKey, startDate, endDate, staffKey])
   const accessReady = !programsLoading && !programsError && !!scopeKey
   useEffect(() => {
-    if (!expanded || !accessReady) return
+    if (!accessReady) return
     const controller = new AbortController()
     setResult(null); setError(null)
     void loadServiceDrilldown({ staffName, canViewTeam, allowedStaff, programs: scopeKey.split('|') }, { startDate, endDate }, controller.signal).then((rows) => {
@@ -36,7 +35,7 @@ export default function ServiceDrilldownPanel({ allowedStaff, staffName, canView
       if (!controller.signal.aborted) setError({ key: requestKey, message: String((reason as Error)?.message || reason) })
     })
     return () => controller.abort()
-  }, [expanded, accessReady, staffName, canViewTeam, scopeKey, startDate, endDate, requestKey, staffKey, allowedStaff])
+  }, [accessReady, staffName, canViewTeam, scopeKey, startDate, endDate, requestKey, staffKey, allowedStaff])
   const programs = useMemo(() => scopeKey ? scopeKey.split('|') : [], [scopeKey])
   const effectiveProgram = programs.includes(selectedProgram) ? selectedProgram : 'all'
   const programRows = useMemo(() => result?.key === requestKey && accessReady ? scopeServiceDrilldown(result.rows, { staffName, canViewTeam, allowedStaff, programs }, effectiveProgram) : [], [result, requestKey, accessReady, staffName, canViewTeam, programs, effectiveProgram, allowedStaff])
@@ -46,20 +45,15 @@ export default function ServiceDrilldownPanel({ allowedStaff, staffName, canView
   const summary = useMemo(() => summarizeServiceDrilldown(rows), [rows])
   const loaded = accessReady && result?.key === requestKey
   const failure = error?.key === requestKey ? error.message : ''
-  return <details open className="impact-roster panel impact-service-drilldown" onToggle={(event) => setExpanded(event.currentTarget.open)}>
-    <summary>Service Drilldown</summary>
+  return <section className="impact-roster panel impact-service-drilldown impact-roster-flat" aria-label="Service Drilldown">
+    <header className="impact-section-heading"><h2>Service Drilldown</h2></header>
     <div className="impact-roster-content">
-      <div className="impact-roster-toolbar">
-        <p className="hint">{canViewTeam ? 'Service activity for staff in your authorized programs.' : 'Service records created by you in your authorized programs.'} Expand staff, then a service category to see records.</p>
-        <label className="impact-roster-program-filter"><span>Program</span><select value={effectiveProgram} onChange={(event) => { setSelectedProgram(event.target.value); setSelectedStaff(null) }} disabled={!programs.length || !accessReady}><option value="all">All programs available to your role</option>{programs.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>
-      </div>
-      {canViewTeam ? <ImpactStaffFilter options={staffOptions} selected={selectedStaff} onChange={setSelectedStaff} /> : null}
-      <button type="button" className="secondary" disabled={!loaded} onClick={() => { setExportError(''); void exportServiceWorkbook(rows).catch((reason) => setExportError(String(reason))) }}>Export Excel</button>
+      <div className="impact-filter-toolbar impact-drilldown-toolbar"><label className="impact-roster-program-filter"><span>Program</span><select value={effectiveProgram} onChange={(event) => { setSelectedProgram(event.target.value); setSelectedStaff(null) }} disabled={!programs.length || !accessReady}><option value="all">All programs available to your role</option>{programs.map((program) => <option key={program} value={program}>{program}</option>)}</select></label>{canViewTeam ? <ImpactStaffFilter options={staffOptions} selected={selectedStaff} onChange={setSelectedStaff} /> : null}<div className="impact-report-actions"><button type="button" className="secondary" disabled={!loaded} onClick={() => { setExportError(''); void exportServiceWorkbook(rows).catch((reason) => setExportError(String(reason))) }}>Export to Excel</button></div></div>
       {exportError ? <p role="alert" className="error">{exportError}</p> : null}
       <ServiceDrilldownDateFilter value={dateRange} onApply={setDateRange} disabled={!accessReady} />
-      <p className="hint">Reporting dates: <time dateTime={startDate}>{startDate}</time> through <time dateTime={endDate}>{endDate}</time> (inclusive).</p>
+      <p className="impact-report-context">Reporting dates: <time dateTime={startDate}>{startDate}</time> through <time dateTime={endDate}>{endDate}</time> (inclusive).</p>
       {programsLoading ? <p className="hint" role="status">Loading your program access…</p> : programsError ? <p className="error" role="alert">Program access could not be loaded. {programsError}</p> : !scopeKey ? <p className="hint">No program access is assigned to your current role.</p> : null}
-      {expanded && accessReady && !loaded && !failure ? <p className="hint" role="status">Loading Service Drilldown…</p> : null}
+      {accessReady && !loaded && !failure ? <p className="hint" role="status">Loading Service Drilldown…</p> : null}
       {accessReady && failure ? <p className="error" role="alert">Service Drilldown could not be loaded. {failure}</p> : null}
       {loaded ? <>
         <section className="impact-service-summary" aria-label="Service Drilldown summary">
@@ -81,5 +75,5 @@ export default function ServiceDrilldownPanel({ allowedStaff, staffName, canView
         </details>)}</div>
       </> : null}
     </div>
-  </details>
+  </section>
 }

@@ -244,7 +244,7 @@ function connectorHarness({ failHistoryPage = false, wrongHouseholdTarget = fals
   const schemas = {}
   for (const name of names) {
     const mapping = mappings[name], lookups = ['clientLookup', 'enrollmentLookup', 'householdLookup'].map((field) => mapping[field]).filter(Boolean)
-    const fields = [...new Set(['cmps_recordid', ...(name === 'Household' && missingHouseholdArchive ? [] : ['cmps_isarchived']), ...(name === 'Client_Profile' ? ['cmps_excludefromreports'] : []), ...lookups, ...plan.GLENDALE_REQUIREMENTS[name].map((field) => mapping.fields[field]).filter((field) => !field.startsWith('$'))])]
+    const fields = [...new Set(['cmps_recordid', ...(name === 'Household' && missingHouseholdArchive ? [] : ['cmps_isarchived']), ...(name === 'Client_Profile' ? ['cmps_excludefromreports','cmps_lastname'] : []), ...lookups, ...plan.GLENDALE_REQUIREMENTS[name].map((field) => mapping.fields[field]).filter((field) => !field.startsWith('$'))])]
     schemas[name] = { LogicalName: primary[name].replace(/id$/, ''), PrimaryIdAttribute: primary[name], Attributes: fields.map((field) => ({ LogicalName: field, AttributeType: lookups.includes(field) ? 'Lookup' : /date/.test(field) ? 'DateTime' : options[field] ? 'Picklist' : field === 'cmps_numberofhhmembers' ? 'Integer' : 'String' })) }
   }
   const cp = (n, fields = {}) => ({ [primary.Client_Profile]: id(n), cmps_recordid: 'CP-' + n, cmps_isarchived: 125570001, cmps_excludefromreports: 125570001, cmps_dateofbirth: '1990-01-01', cmps_race: 125570000, cmps_ethnicity: 125570000, cmps_gender: 125570000, cmps_disability: null, ...fields })

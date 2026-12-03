@@ -2,7 +2,7 @@ import { getClient } from '@microsoft/power-apps/data'
 import { dataSourcesInfo } from '../../../.power/schemas/appschemas/dataSourcesInfo'
 import { ensureAuthToken, getAuthToken } from '../auth'
 import { readReportSchema, type ReportSchema } from './reportDataverse'
-import { PROFILE_REPORT_EXCLUSION_COLUMN, REPORT_ARCHIVED_NO, REPORT_ARCHIVED_YES, profileIsExcludedFromReports, profileReportExclusionFilter, reportArchiveFilter, reportRowIsArchived } from './reportEligibility'
+import { PROFILE_REPORT_EXCLUSION_COLUMN, REPORT_ARCHIVED_NO, REPORT_ARCHIVED_YES, profileHasExplicitReportExclusion, profileReportExclusionFilter, reportArchiveFilter, reportRowIsArchived } from './reportEligibility'
 
 const alias = 'cmps_clientprofiles', client = getClient(dataSourcesInfo as any)
 const organization = () => String(import.meta.env.VITE_DATAVERSE_ORG_URL || 'https://org1f466e4e.crm.dynamics.com').trim().replace(/\/+$/, '')
@@ -29,7 +29,7 @@ async function request(parameters: Record<string, unknown>, signal: AbortSignal,
 }
 async function metadata(signal: AbortSignal): Promise<ReportSchema> {
   const schema = await readReportSchema(alias, signal)
-  reportArchiveFilter(schema, alias); profileReportExclusionFilter(schema, alias)
+  reportArchiveFilter(schema, alias); profileReportExclusionFilter(schema, alias, false)
   return schema
 }
 async function readProfile(id: string, schema: ReportSchema, signal: AbortSignal): Promise<ClientReportExclusion> {
@@ -38,7 +38,7 @@ async function readProfile(id: string, schema: ReportSchema, signal: AbortSignal
   if (!Array.isArray(rows) || rows.length !== 1 || String(rows[0][schema.PrimaryIdAttribute] || '').toLowerCase() !== id) throw new Error('The Client Profile could not be uniquely identified. No exclusion was changed.')
   const row = rows[0]
   if (reportRowIsArchived(row)) throw new Error('This profile is archived and already excluded from reports. Restore it first to change report inclusion.')
-  return { id, recordId: String(row.cmps_recordid || ''), name: [row.cmps_name, row.cmps_lastname].filter(Boolean).join(' '), excluded: profileIsExcludedFromReports(row) }
+  return { id, recordId: String(row.cmps_recordid || ''), name: [row.cmps_name, row.cmps_lastname].filter(Boolean).join(' '), excluded: profileHasExplicitReportExclusion(row) }
 }
 export async function loadClientReportExclusion(rowId: string, access: ReportExclusionAccess, signal: AbortSignal): Promise<ClientReportExclusion> {
   assertAccess(access, signal); const id = profileId(rowId), schema = await metadata(signal); assertAccess(access, signal)

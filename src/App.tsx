@@ -2387,6 +2387,7 @@ function AppWorkspace({ previewSession, onStartPreview, previewBusy, initialPrev
   const [myWorkNavExpanded, setMyWorkNavExpanded] = useState(false)
   const [reportsNavExpanded, setReportsNavExpanded] = useState(false)
   const [selectedReportsPage, setSelectedReportsPage] = useState<ReportsPageKey>('reporting')
+  const [workspaceNavigationHidden, setWorkspaceNavigationHidden] = useState(false)
   const [impactClientReturn, setImpactClientReturn] = useState(false)
   const [selectedMyWorkPage, setSelectedMyWorkPage] = useState<MyWorkPageKey>('case-load')
   const [caseLoadRecords, setCaseLoadRecords] = useState<CaseLoadRecord[]>([])
@@ -10820,8 +10821,9 @@ useEffect(() => {
       </header>
 
       {view === 'home' ? (
-        <main className="dashboard-shell">
-          <aside className="dashboard-sidebar">
+        <main className={`dashboard-shell${workspaceNavigationHidden ? ' dashboard-shell--nav-hidden' : ''}${selectedAppNav === 'reports' && selectedReportsPage === 'impact-management' ? ' dashboard-shell--impact' : ''}`}>
+          <button type="button" className="secondary workspace-nav-toggle" aria-controls="compass-workspace-navigation" aria-expanded={!workspaceNavigationHidden} onClick={() => setWorkspaceNavigationHidden((current) => !current)}>{workspaceNavigationHidden ? 'Show navigation' : 'Hide navigation'}</button>
+          <aside id="compass-workspace-navigation" className="dashboard-sidebar" hidden={workspaceNavigationHidden}>
             <section className="panel sidebar-panel app-nav-panel">
               <div className="sidebar-head">
                 <p className="eyebrow">Workspace</p>

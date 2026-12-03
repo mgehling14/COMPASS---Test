@@ -41,7 +41,7 @@ export function serviceBreakdown(rows: ServiceDrilldownRow[], read: (row: Servic
     if (!map.has(label)) map.set(label, [])
     map.get(label)!.push(row)
   }
-  return [...map].map(([label, rows]) => ({ label, value: rows.length, hours: rows.reduce((sum, row) => sum + Math.max(0, row.minutes), 0) / 60, rows })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
+  return [...map].map(([label, rows]) => ({ label, value: rows.length, clients: new Set(rows.map((row) => row.clientId).filter(Boolean)).size, hours: rows.reduce((sum, row) => sum + Math.max(0, row.minutes), 0) / 60, rows })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
 }
 export function programImpactSessions(rows: ServiceDrilldownRow[]): ProgramImpactSession[] {
   const sessions = new Map<string, ServiceDrilldownRow[]>()

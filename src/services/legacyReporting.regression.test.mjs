@@ -126,7 +126,7 @@ function snapshotHarness({ missing = false, duplicate = false, wrongTarget = fal
     cmps_programenrollment1s: { LogicalName: 'cmps_programenrollment1', PrimaryIdAttribute: 'cmps_programenrollment1id', Attributes: [['cmps_recordid', 'String'], ['cmps_clientid', 'Lookup'], ['cmps_program', 'Picklist'], ['cmps_funder1', 'Lookup'], ['cmps_funder', 'Picklist'], ['cmps_isarchived', 'Picklist']] },
     cmps_funders: { LogicalName: 'cmps_funder', PrimaryIdAttribute: 'cmps_funderid', Attributes: [['cmps_funderid', 'Uniqueidentifier'], ['cmps_name', funderFailure === 'wrong-name-type' ? 'Picklist' : 'String']] },
   }
-  schemas.cmps_clientprofiles.Attributes.push(['cmps_excludefromreports', 'Picklist'])
+  schemas.cmps_clientprofiles.Attributes.push(['cmps_excludefromreports', 'Picklist'], ['cmps_lastname','String'])
   for (const schema of Object.values(schemas)) schema.Attributes = schema.Attributes.filter(([name]) => !(missing && name === 'cmps_program')).map(([LogicalName, AttributeType]) => ({ LogicalName, AttributeType }))
   const api = loader({
     '@microsoft/power-apps/data': { getClient: () => ({ executeAsync: async ({ connectorOperation: op }) => {

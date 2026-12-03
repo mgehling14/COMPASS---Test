@@ -149,7 +149,7 @@ function readerHarness(withDirectLookup) {
   const calls = [], names = ['Client_Profile', 'ProgramEnrollment', 'Services', 'VOCAForm']
   const attribute = (LogicalName, AttributeType = 'String') => ({ LogicalName, AttributeType })
   const attributes = {
-    Client_Profile: [attribute('cmps_excludefromreports', 'Picklist')],
+    Client_Profile: [attribute('cmps_excludefromreports', 'Picklist'), attribute('cmps_lastname')],
     ProgramEnrollment: [attribute('cmps_program'), attribute('cmps_clientid', 'Lookup')],
     Services: [attribute('cmps_programenrollment', 'Lookup'), attribute('cmps_dateofservice', 'DateTime'), attribute('cmps_time', 'DateTime')],
     VOCAForm: [attribute('cmps_peid', 'Lookup'), ...(withDirectLookup ? [attribute('cmps_cpid', 'Lookup')] : [])],
@@ -212,4 +212,11 @@ test('Dataverse keeps matching and direct-only historical VOCA Forms and rejects
   assert.equal(snapshot.tables.documents.find((row) => row.RecordId === guid(34)).ParentId, guid(2))
   assert.equal(snapshot.tables.Links.some((row) => row.LinkFromId === guid(33)), false)
   assert.ok(snapshot.warnings.some((warning) => /direct Client Profile differs/.test(warning)))
+})
+
+test('REACH quarterly calls retain October 31 Helpline, reject November 1 Helpline, and retain November phone services',()=>{
+ const tables={Client_Profile:[client(1)],ProgramEnrollment:[enrollment(10,'REACH Center')],documents:[document(10,1)],Links:[link(21,10)],Helpline:[{RecordID:guid(41),Program:'REACH Center',DateOfContact:'2026-10-31'},{RecordID:guid(42),Program:'REACH Center',DateOfContact:'2026-11-01'}],Services:[{RecordID:guid(21),DateofService:'2026-11-01',MeetingMode:'Phone',Time:'10:00'}]}
+ const result=shared.calculateReachCalls(input(tables),'2026-12-31')
+ assert.equal(result.unavailable,undefined);assert.equal(result.rows.reduce((n,row)=>n+row.Contribution,0),2)
+ assert.equal(result.rows.filter(row=>row.CountKey?.startsWith('Helpline|')).length,1)
 })

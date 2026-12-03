@@ -177,7 +177,7 @@ export function calculateReachCalls(input: QuarterlyInput): { rows: ReportRow[];
   let unresolved = 0, overlaps = 0
   for (const row of snapshot.tables.Helpline ?? []) {
     const date = reportDay(text(row, 'DateOfContact'))
-    if (programName(row) !== 'REACH Center' || date === null || !inPeriod(reportDate(date), period.start, end)) continue
+    if (programName(row) !== 'REACH Center' || date === null || reportDate(date) >= '2026-11-01' || !inPeriod(reportDate(date), period.start, end)) continue
     const client = sourceClients.get(rowId(row))
     const time = encounterTime(text(row, 'TimeOfContact'))
     rows.push(sourceRecord(input, row, 'Helpline', 'Calls', 1, {

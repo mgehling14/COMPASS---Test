@@ -20,10 +20,10 @@ const call = { id: 'h1', recordId: 'HL-1', clientId: 'c1', date: '2026-11-30', p
 function panel(program = 'REACH Center', options = {}) {
   const key = JSON.stringify(['Alex', true, program, program, 'month', JSON.stringify(options.allowedStaff)])
   const data = { program, from: '2026-11-01', toExclusive: '2026-12-01', today: '2026-12-01', clients: [client], services: [{ ...service, program }], calls: [call], beds: [bed] }
-  const states = [null, 'month', program, { key, data }, null, null], updates = [], effects = []
+  const states = [null, 'month', program, options.forceLoading ? null : { key, data }, null, null], updates = [], effects = []
   let index = 0
   const Component = loadComponent('./ProgramImpactPanel.tsx', {
-    react: { ...React, useState: () => { const stateIndex = index++; return [states[stateIndex], (value) => updates.push({ stateIndex, value })] }, useMemo: (read) => read(), useCallback: (fn) => fn, useEffect: (effect) => effects.push(effect) },
+    react: { ...React, useRef: (value) => ({ current: value }), useState: () => { const stateIndex = index++; return [states[stateIndex], (value) => updates.push({ stateIndex, value })] }, useMemo: (read) => read(), useCallback: (fn) => fn, useEffect: (effect) => effects.push(effect) },
     './programImpact': { loadProgramImpact: async () => data },
     './impactWorkbook': { exportServiceWorkbook: async () => {} },
     './programImpactModel': model,
@@ -118,4 +118,13 @@ test('Program detail links dispatch exact record identities and close only when 
 test('Program staff choices include assigned colleagues with no period activity while preserving allowed scope',()=>{
   const h=panel('Autumn House',{programStaff:{'Autumn House':['Cayla','Elle','Outside']},allowedStaff:['Alex','Cayla','Elle']}),nodes=elements(h.tree),filter=nodes.find(n=>Array.isArray(n.props.options));
   assert.deepEqual(filter.props.options,['Alex','Cayla','Elle']);assert.match(renderToStaticMarkup(h.tree),/Service Summary/);const elle=nodes.find(n=>n.type==='button'&&n.props['aria-label']==='Elle: 0 services. View records');assert.ok(elle);elle.props.onClick();assert.deepEqual(h.updates.at(-1).value.selection.services,[]);
+})
+
+test('Loading retains the period/export toolbar and reserves content height without showing stale aggregates',()=>{
+ const ready=panel(),loading=panel('REACH Center',{forceLoading:true}),nodes=elements(loading.tree),toolbar=nodes.find(n=>n.props.className==='impact-filter-toolbar'),body=nodes.find(n=>n.props.className==='impact-report-body')
+ assert.ok(toolbar);assert.equal(body.props.style.minHeight,400);assert.equal(body.props['aria-busy'],true)
+ assert.equal(elements(toolbar).filter(n=>n.type==='button'&&['This Week','This Month','This Quarter','This Fiscal Year'].includes(n.props.children)).length,4)
+ assert.equal(nodes.filter(n=>n.type==='button'&&n.props.className==='panel impact-kpi').length,0)
+ const cards=elements(ready.tree).filter(n=>n.type==='button'&&n.props.className==='panel impact-kpi');assert.equal(cards.length,4)
+ for(const card of cards){assert.ok(card.props['data-tooltip']);assert.equal(card.props['data-tooltip'],card.props['aria-description']);assert.doesNotMatch(card.props['data-tooltip'],/Helpline|Services form|record IDs/i)}
 })

@@ -1,3 +1,4 @@
+import { profileIsExcludedFromReports } from './reporting/reportEligibility'
 import { getClient } from '@microsoft/power-apps/data'
 import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo'
 import { ensureAuthToken, getAuthToken } from './auth'
@@ -99,7 +100,7 @@ async function loadActiveClientRosterUncached(authorizedPrograms: string[], sign
   const clientIds = [...new Set(enrollments.map((row) => cleanId(row._cmps_clientid_value)).filter(Boolean))]
   const enrollmentIds = [...new Set(enrollments.map((row) => cleanId(row.cmps_programenrollment1id)).filter(Boolean))]
   const [clientPages, servicePages, bedPages] = await Promise.all([
-    mapLimit(chunk(clientIds), 4, (ids) => readRows(CLIENTS, { '$select': 'cmps_clientprofileid,cmps_recordid,cmps_name,cmps_middlename,cmps_lastname,cmps_dateofbirth', '$filter': excludeArchived(idsFilter('cmps_clientprofileid', ids)) }, signal)),
+    mapLimit(chunk(clientIds), 4, (ids) => readRows(CLIENTS, { '$select': 'cmps_clientprofileid,cmps_recordid,cmps_name,cmps_middlename,cmps_lastname,cmps_excludefromreports,cmps_dateofbirth', '$filter': excludeArchived(idsFilter('cmps_clientprofileid', ids)) }, signal)),
     mapLimit(chunk(enrollmentIds), 4, (ids) => {
       const enrollmentIdsInChunk = new Set(ids.map(cleanId))
       return readRows(SERVICES, { '$select': 'cmps_servicesid,cmps_recordid,cmps_dateofservice,cmps_servicecategory,cmps_service,_cmps_programenrollment_value,cmps_isarchived', '$filter': excludeArchived(idsFilter('_cmps_programenrollment_value', ids)), '$orderby': 'cmps_dateofservice desc,cmps_recordid desc' }, signal,
@@ -116,7 +117,7 @@ async function loadActiveClientRosterUncached(authorizedPrograms: string[], sign
   const bedIds = [...new Set(beds.map((row) => cleanId(row._cmps_bedid_value || row.cmps_bedid)).filter(isGuid))]
   const bedDefinitionPages = await mapLimit(chunk(bedIds), 4, (ids) => readRows(BED_DEFINITIONS, { '$select': 'cmps_bedid,cmps_bedname', '$filter': idsFilter('cmps_bedid', ids) }, signal).catch(() => []))
   const bedsById = new Map(bedDefinitionPages.flat().map((row) => [cleanId(row.cmps_bedid), text(row.cmps_bedname)]))
-  const clientById = new Map(clients.map((row) => [cleanId(row.cmps_clientprofileid), row]))
+  const clientById = new Map(clients.filter((row) => !profileIsExcludedFromReports(row)).map((row) => [cleanId(row.cmps_clientprofileid), row]))
   const serviceByEnrollment = new Map<string, Record<string, any>>()
   for (const row of services) {
     if (Number(row.cmps_isarchived) === OPTION_BASE) continue

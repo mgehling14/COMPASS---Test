@@ -3,7 +3,7 @@ import { dataSourcesInfo } from '../../.power/schemas/appschemas/dataSourcesInfo
 import { ensureAuthToken, getAuthToken } from './auth'
 import { readDataverseRecordPages } from './dataverseRecordPages'
 import { reportingYearStart, reportDay, reportDate, validateReportPeriod, type ReportInput, type ReportRules } from './desDvReport'
-import { PROFILE_REPORT_EXCLUSION_COLUMN, REPORT_ARCHIVE_COLUMN, profileReportExclusionFilter, profileIsExcludedFromReports, reportArchiveFilter, reportRowIsArchived } from './reporting/reportEligibility'
+import { PROFILE_REPORT_LAST_NAME_COLUMN, PROFILE_REPORT_EXCLUSION_COLUMN, REPORT_ARCHIVE_COLUMN, profileReportExclusionFilter, profileIsExcludedFromReports, reportArchiveFilter, reportRowIsArchived } from './reporting/reportEligibility'
 
 const client = getClient(dataSourcesInfo as any)
 const TABLES = { enrollment: 'cmps_programenrollment1s', profile: 'cmps_clientprofiles', stay: 'cmps_bedenrollments' } as const
@@ -77,7 +77,7 @@ async function records(table: string, metadata: Schema, fields: string[], filter
   const exclusionFilter = profile ? profileReportExclusionFilter(metadata, table) : ''
   let read = 0
   const result = await readDataverseRecordPages(org(), table, {
-    '$select': [...new Set([metadata.PrimaryIdAttribute, REPORT_ARCHIVE_COLUMN, ...(profile ? [PROFILE_REPORT_EXCLUSION_COLUMN] : []), ...fields])].join(','), '$orderby': `${metadata.PrimaryIdAttribute} asc`,
+    '$select': [...new Set([metadata.PrimaryIdAttribute, REPORT_ARCHIVE_COLUMN, ...(profile ? [PROFILE_REPORT_EXCLUSION_COLUMN, PROFILE_REPORT_LAST_NAME_COLUMN] : []), ...fields])].join(','), '$orderby': `${metadata.PrimaryIdAttribute} asc`,
     '$filter': [filter, activeFilter, exclusionFilter].filter(Boolean).map((part) => `(${part})`).join(' and '),
   }, !local(), async (parameters, url) => {
     const payload = await request(table, parameters, signal, url)

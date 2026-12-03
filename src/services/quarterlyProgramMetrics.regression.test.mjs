@@ -67,7 +67,7 @@ test('Non-REACH calls use Helpline only; events attendance never adds age/gender
   const result = f.run(); assert.equal(activity(result, 'Calls'), 1); assert.equal(activity(result, 'Attendance'), 10)
 })
 
-test('REACH calls combine historical record and same client/date/time service encounter', () => {
+test('Historical REACH calls before November 2026 combine Helpline and phone encounters', () => {
   const f = fixture('REACH Center'), cp = f.client(), pe = f.enrollment(cp, { ProgramType: 'Non-Residential' })
   f.service(pe, { MeetingMode: 'Phone', Time: '10:30' }); f.service(pe, { MeetingMode: 'Phone', Time: '10:30', ServiceCategory: 'Assessment' })
   f.snapshot.tables.Helpline.push({ RecordID: guid(900), Program: 'REACH Center', DateOfContact: '2026-07-12' })

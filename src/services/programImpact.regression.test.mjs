@@ -1,3 +1,4 @@
+import * as reportEligibility from './reporting/reportEligibility.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -84,6 +85,7 @@ function loaderHarness() {
   const reads = [], scopes = [], cacheKeys = []
   const programs = ['Autumn House', 'DV Outreach', 'CAAFA Shelter', 'DVSTOP', 'Faith House', 'REACH Center']
   const mocks = {
+    './reporting/reportEligibility': reportEligibility,
     './impactMetrics': { readImpactRows: async (table, query) => {
       reads.push({ table, query })
       if (table === 'cmps_programenrollment1s') return [{ cmps_programenrollment1id: 'e1', cmps_recordid: 'PE-1', cmps_program: 125570000, _cmps_clientid_value: 'c1', cmps_clientspecialclassification1: '125570000,125570001' }, { cmps_programenrollment1id: 'foreign', cmps_program: 125570001, _cmps_clientid_value: 'c2' }]
@@ -131,7 +133,7 @@ test('REACH transition queries historical SV Helpline, beds are not queried, and
   assert.equal(reach.calls.length, 1)
   assert.equal(reach.calls[0].source, 'reach-service')
   assert.deepEqual(reach.calls[0].services.map((row) => row.recordId), ['SV-1', 'SV-2'])
-  assert.match(h.reads.find((read) => read.table === 'cmps_helplines').query.$filter, /cmps_program eq 125570005/)
+  assert.equal(h.reads.some((read) => read.table === 'cmps_helplines'), false, 'REACH Helpline must not be queried after October 2026')
   await h.load({ staffName: 'Alex', canViewTeam: true, authorizedPrograms: ['DV Outreach'] }, 'DV Outreach', 'month', signal)
   assert.ok(h.reads.every((read) => read.table !== 'cmps_bedenrollments'))
   assert.ok(h.reads.some((read) => read.table === 'cmps_helplines' && /cmps_program eq 125570001/.test(read.query.$filter)))

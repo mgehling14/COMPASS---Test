@@ -31,9 +31,9 @@ test('REACH groups exact client/date/time with formatted times normalized and pr
   assert.equal(missing.length,1);assert.equal(missing[0].missingTime,true)
 })
 test('Historical REACH Helpline is included only during FY 2027 while Services continue after cutoff',()=>{
-  const raw=['2026-09-30','2026-10-01','2027-09-30','2027-10-01'].map((date,index)=>({id:`h${index}`,recordId:`HL-${index}`,clientId:'c1',program:'SV Helpline',date,contactType:'Call'}))
+  const raw=['2026-09-30','2026-10-01','2026-10-31','2026-11-01','2027-09-30','2027-10-01'].map((date,index)=>({id:`h${index}`,recordId:`HL-${index}`,clientId:'c1',program:'SV Helpline',date,contactType:'Call'}))
   const result=calls.combineImpactCalls([service({date:'2027-10-01'})],raw)
-  assert.deepEqual(result.filter(r=>r.source!=='reach-service').map(r=>r.date),['2026-10-01','2027-09-30'])
+  assert.deepEqual(result.filter(r=>r.source!=='reach-service').map(r=>r.date),['2026-10-01','2026-10-31'])
   assert.ok(result.every(r=>r.program==='REACH Center'));assert.equal(result.filter(r=>r.source==='reach-service').length,1)
 })
 test('New November clients become continuing in December; prior-year history distinguishes New This Period from New To Division',()=>{
@@ -60,6 +60,13 @@ test('Excel export produces a readable workbook with complete notes, wrapped cel
     const scopedBook=XLSX.read(new Uint8Array(await blobs[1].arrayBuffer()),{type:'array'})
     assert.deepEqual(XLSX.utils.sheet_to_json(scopedBook.Sheets.Scope,{header:1}),[['Program Impact'],['Autumn House'],['2026-12-01 through 2026-12-31'],['All permitted staff']])
     assert.equal(scopedBook.Sheets.Alex.L2.v,.5)
+    await workbook.exportImpactReportWorkbook({services:[service()],clients:[{id:'c1',recordId:'CP-1',name:'Example'}],calls:[{id:'call1',recordId:'CALL-1',clientId:'c1',date:'2026-12-01',program:'REACH Center',outcomes:['Support']}],programs:['REACH Center'],from:'2026-12-01',toExclusive:'2027-01-01'},'Division Impact.xlsx',['REACH Center'],[{title:'Age',items:[{label:'Adult',value:1}]}],[{program:'REACH Center',groups:[{label:'Continuing',clients:[{recordId:'CP-1',name:'Example'}]}]}])
+    const full=XLSX.read(new Uint8Array(await blobs[2].arrayBuffer()),{type:'array'})
+    assert.deepEqual(full.SheetNames,['Summary','Service Categories','Services','Clients','Calls','Demographics','New and Continuing','Scope'])
+    assert.equal(full.Sheets.Services.L2.v,.5);assert.equal(full.Sheets.Services.M2.v,'Full notes\nwith a second line')
+    assert.equal(full.Sheets.Calls.A2.v,'CALL-1');assert.equal(full.Sheets.Demographics.C2.v,1)
+    assert.deepEqual(XLSX.utils.sheet_to_json(full.Sheets.Summary,{header:1})[1],['Clients Served',1])
+
   }finally{globalThis.document=previousDocument;URL.createObjectURL=previousCreate;URL.revokeObjectURL=previousRevoke;globalThis.setTimeout=previousTimer}
 })
 test('Top fifteen bars retain all-record drilldown and staff checkbox supports multiple names',()=>{

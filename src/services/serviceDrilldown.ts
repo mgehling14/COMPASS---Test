@@ -66,6 +66,6 @@ export async function loadServiceDrilldown(scope: ServiceDrilldownScope, range: 
     }), scope)
     const clients = await loadImpactClientDetails(rows, requestSignal)
     const byClient = new Map(clients.map((row) => [row.id, row]))
-    return rows.map((row) => ({ ...row, clientRecordId: byClient.get(row.clientId)?.recordId || '', clientName: byClient.get(row.clientId)?.name || '' }))
+    return rows.filter((row) => !byClient.get(row.clientId)?.excludedFromReports).map((row) => ({ ...row, clientRecordId: byClient.get(row.clientId)?.recordId || '', clientName: byClient.get(row.clientId)?.name || '' }))
   })
 }

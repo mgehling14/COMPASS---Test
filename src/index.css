@@ -5005,3 +5005,54 @@ h5 {
 .impact-team-row:last-child{border:0}.impact-team-row>span:nth-child(2){flex:1;min-width:0}.impact-team-row strong{display:block;font-size:.9rem;overflow-wrap:anywhere}.impact-team-row small{display:block;font-size:.875rem;color:#61716c;margin-top:.25rem}.impact-team-avatar{display:grid;place-items:center;flex-shrink:0;width:36px;height:36px;border-radius:50%;background:color-mix(in srgb,var(--impact-accent) 9%,white);color:var(--impact-accent);font-size:.875rem;font-weight:650}.impact-team-count{text-align:right;font-weight:650}.impact-team-count small{font-size:.8rem;font-weight:400}.impact-team-row:hover strong{color:var(--impact-accent)}
 @media(max-width:1150px){.impact-program-layout{grid-template-columns:minmax(0,1fr)}}
 @media print{.impact-program-layout{display:block}.impact-team-card{margin-top:1rem}}
+/* Refinements: stable controls, compact aggregates, hover/focus definitions. */
+.dashboard-shell--impact{grid-template-columns:minmax(200px,240px) minmax(0,1fr)}
+.dashboard-shell--nav-hidden{grid-template-columns:minmax(0,1fr)}
+.workspace-nav-toggle{grid-column:1/-1;justify-self:start;margin-bottom:0}
+.dashboard-shell>[hidden]{display:none!important}
+.impact-management{width:100%;box-sizing:border-box;min-width:0}
+.impact-filter-toolbar{display:grid;grid-template-columns:minmax(11rem,1fr) minmax(12rem,1fr) auto;align-items:end;gap:1rem;padding:1rem;background:#fff;border:1px solid var(--line);border-radius:10px;min-width:0}
+.impact-filter-toolbar>.impact-period-picker{grid-column:1/-1;justify-self:start}
+.impact-filter-toolbar .impact-roster-program-filter{min-width:0}
+.impact-filter-toolbar .impact-staff-filter{width:100%;align-self:end;min-width:0;max-width:none}
+.impact-filter-toolbar .impact-staff-filter>summary{padding:.65rem .8rem;line-height:1.5}
+.impact-filter-toolbar .impact-staff-options{position:absolute;z-index:20;top:100%;left:0;right:0;min-width:240px;max-width:calc(100vw - 3rem);background:white;box-shadow:0 10px 30px #163e3120}
+.impact-filter-toolbar .impact-report-actions{justify-content:flex-end;align-self:end}
+.impact-management .impact-report-body{display:grid;gap:1rem;align-content:start;min-width:0}
+.impact-management .impact-kpis,.impact-management .program-impact-kpis,.impact-management .division-impact-kpis{grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem;align-items:stretch}
+.impact-management #my-impact-export .impact-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+.impact-management .impact-kpi{position:relative;min-height:100px;padding:.9rem 1rem;gap:.45rem;align-content:center;overflow:visible}
+.impact-management .impact-kpi:first-child{padding-top:calc(.9rem - 2px)}
+.impact-management .impact-kpi strong{font-size:1.85rem;line-height:1.1}
+.impact-management .impact-kpi span{font-size:.875rem}
+.impact-management .impact-kpi:hover{transform:none}
+.impact-management [data-tooltip]{position:relative}
+.impact-management [data-tooltip]:not([data-tooltip-suppressed=true]):is(:hover,:focus-visible){z-index:30}
+.impact-management [data-tooltip]:not([data-tooltip-suppressed=true]):is(:hover,:focus-visible)::after{content:attr(data-tooltip);position:absolute;z-index:35;left:0;top:calc(100% + 7px);width:300px;max-width:calc(100vw - 4rem);padding:.8rem 1rem;background:#163e31;color:#fff;border-radius:8px;box-shadow:0 6px 25px #102c2533;white-space:normal;text-align:left;font:400 .875rem/1.5 'Segoe UI',sans-serif;letter-spacing:normal;pointer-events:auto}
+.impact-management .impact-kpi:last-child[data-tooltip]::after{left:auto;right:0}
+.impact-management .impact-roster-flat{padding:1.2rem}
+.impact-roster-flat>.impact-section-heading{margin-bottom:1rem}
+.impact-roster-flat>.impact-roster-content{padding:0}
+.impact-management .impact-roster-flat:not(.impact-service-drilldown) .impact-roster-table{width:100%;table-layout:fixed;min-width:0}
+.impact-management .impact-roster-flat:not(.impact-service-drilldown) .impact-roster-table th,.impact-management .impact-roster-flat:not(.impact-service-drilldown) .impact-roster-table td{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;max-width:none;padding:.5rem .4rem;font-size:.875rem;vertical-align:top}
+.impact-management .impact-roster-flat:not(.impact-service-drilldown) .impact-roster-table th{position:static}
+.impact-management .impact-roster-horizontal-scroll{display:none}
+.impact-management .impact-roster-flat .impact-roster-toolbar{flex-wrap:wrap;align-items:end;margin-bottom:1rem}
+.impact-management .impact-service-date-filter{margin:1rem 0}
+.impact-management .impact-service-date-filter fieldset{background:white}
+.impact-management .impact-demographic-charts{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
+.impact-demographic-charts .impact-chart-layout{grid-template-columns:minmax(0,1fr)}
+.impact-demographic-charts .impact-pie{width:min(100%,180px)}
+.impact-demographic-charts .impact-chart-legend{max-height:none}
+@media(max-width:1050px){.impact-filter-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}.impact-filter-toolbar .impact-report-actions{grid-column:1/-1;justify-content:flex-start}.impact-management .impact-demographic-charts{grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem}.impact-demographic-charts .impact-chart-card{padding:.8rem}.impact-management .impact-demographic-charts .impact-chart-card{padding:.8rem}}
+@media(max-width:760px){.dashboard-shell--impact{grid-template-columns:minmax(0,1fr)}.impact-management .impact-kpis,.impact-management .program-impact-kpis,.impact-management .division-impact-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.impact-management #my-impact-export .impact-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.impact-filter-toolbar{grid-template-columns:minmax(0,1fr)}.impact-management .impact-demographic-charts{grid-template-columns:minmax(0,1fr)}.impact-management .impact-kpi{padding:.75rem;min-height:90px}.impact-management .impact-kpi strong{font-size:1.6rem}.impact-management .impact-roster-flat{padding:.8rem}}
+@media print{.workspace-nav-toggle{display:none!important}.impact-filter-toolbar{display:block}.impact-filter-toolbar .impact-report-actions{display:none}.impact-management [data-tooltip]::after{display:none!important}.impact-demographic-charts{grid-template-columns:repeat(3,minmax(0,1fr))!important}.impact-management .impact-kpis{grid-template-columns:repeat(4,minmax(0,1fr))!important}.impact-report-body{min-height:0!important}}
+.impact-management .impact-cohort-stack{overflow:visible}
+.impact-management .impact-cohort-stack button{font-size:1.25rem;font-weight:700;min-height:2rem}
+.impact-management .impact-cohort-stack button:first-child{border-radius:6px 0 0 6px}
+.impact-management .impact-cohort-stack button:last-child{border-radius:0 6px 6px 0}
+@media(max-width:680px){.impact-management .impact-roster-flat:not(.impact-service-drilldown) .impact-roster-table{min-width:760px}}
+.impact-management .impact-cohort-stack>button:last-child[data-tooltip]::after{left:auto;right:0}
+@media(max-width:760px){.impact-management [data-tooltip]:not([data-tooltip-suppressed=true]):is(:hover,:focus-visible)::after{position:fixed;left:1rem!important;right:1rem!important;top:auto;bottom:1rem;width:auto;max-width:none}.impact-management .impact-kpi:first-child{padding-top:calc(.75rem - 2px)}}
+
+.impact-filter-toolbar select,.impact-filter-toolbar .impact-staff-filter>summary,.impact-filter-toolbar .impact-report-actions button{min-height:42px}

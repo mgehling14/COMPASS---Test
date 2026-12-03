@@ -39,6 +39,7 @@ function harness({ acceptsProgram, navigation = 'cmps_Enrollment', parentDelay =
       LogicalName: 'logical_' + name.toLowerCase(), PrimaryIdAttribute: 'id_' + name.toLowerCase(),
       Attributes: [
         { LogicalName: 'cmps_recordid', AttributeType: 'String' },
+        ...(name === 'Client_Profile' ? [{LogicalName:'cmps_lastname',AttributeType:'String'}] : []),
         ...['cmps_isarchived', ...(name === 'Client_Profile' ? ['cmps_excludefromreports'] : []), ...(name === 'ProgramEnrollment' ? ['cmps_program'] : []), ...optionalFields[name].map(field => mapping.fields[field])].map(LogicalName => ({ LogicalName, AttributeType: 'Picklist' })),
         ...['clientLookup', 'enrollmentLookup', 'householdLookup'].filter(key => mapping[key]).map(key => ({ LogicalName: mapping[key], AttributeType: 'Lookup' })),
       ],
