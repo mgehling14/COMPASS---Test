@@ -104,3 +104,12 @@ References
 https://git-scm.com/docs/git-push
 https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/code
 https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+
+
+December 3, 2026 - Impact Management approved UI integration
+Base: latest fetched main f42613ff8635ef03af86ff9f37f8ebffc3bf3f46 (includes Brian's 16 newer shared reporting commits). Isolated dev/michaela/impact-ui worktree; existing user checkout and power.config.json preserved.
+Changes: professional soft report workspace within existing COMPASS shell; role-scoped report navigation; lazy first mounting with visited reports retained to preserve independent filters; Domestic and Sexual Violence Services label; Program Service Summary with category/service controls and Staff activity record links; Division Summary controls Clients / Service Counts / Service Hours / Calls; Age label; exact DV #7d256e and REACH #008c99 accents. Existing client/call/cohort definitions and permission-checked viewers retained.
+Program staff options combine active program memberships with eligible activity creators within the existing allowed scope, retaining zero-activity members. No fabricated staff assignments or changes to roles/Dataverse records. Actual Cayla/Elle memberships and live role-by-role results remain unverified.
+Program and Division service exports reuse the tested Excel writer with full notes, fractional hours and a Scope sheet. PDF/print uses existing report-only iframe with the Impact theme. Definitions are behind an expandable control.
+Validation: all 139 affected Impact/Wave 2/shared reporting checks passed, including new navigation/zero-activity/summary-control checks and workbook round-trip/scope metadata checks. Production build passed; lint passed with existing warnings. Rebuild the exact committed source before upload. Browser QA attempted but blocked by Windows sandbox CreateProcessWithLogonW 1920, including a fresh retry. No authenticated visual/export or live performance benchmark claim. Only request/mount behavior is tested; connected load time is not measured.
+Release destination: CMS Sandbox 77b2c86e-31b0-4dcf-a2e0-b4efd9d8ad26 in Default-0528c75b-bb2a-4718-b02a-1902cc340b62; mstarkey@prehab.org and Dataverse org verified. User explicitly requested newest-code integration and push on December 3. Record actual source/time/result in deployment-record.local after success.

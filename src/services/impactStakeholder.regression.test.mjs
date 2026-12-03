@@ -56,6 +56,10 @@ test('Excel export produces a readable workbook with complete notes, wrapped cel
     const zip=XLSX.CFB.read(bytes,{type:'array'}),styles=new TextDecoder().decode(XLSX.CFB.find(zip,'/xl/styles.xml').content)
     assert.match(styles,/wrapText="1"/)
     assert.deepEqual(XLSX.utils.sheet_to_json(book.Sheets.Aggregates,{header:1})[1],['Overall',3,1.5,1])
+    await workbook.exportServiceWorkbook([service()], 'Program Impact.xlsx', ['Program Impact','Autumn House','2026-12-01 through 2026-12-31','All permitted staff'])
+    const scopedBook=XLSX.read(new Uint8Array(await blobs[1].arrayBuffer()),{type:'array'})
+    assert.deepEqual(XLSX.utils.sheet_to_json(scopedBook.Sheets.Scope,{header:1}),[['Program Impact'],['Autumn House'],['2026-12-01 through 2026-12-31'],['All permitted staff']])
+    assert.equal(scopedBook.Sheets.Alex.L2.v,.5)
   }finally{globalThis.document=previousDocument;URL.createObjectURL=previousCreate;URL.revokeObjectURL=previousRevoke;globalThis.setTimeout=previousTimer}
 })
 test('Top fifteen bars retain all-record drilldown and staff checkbox supports multiple names',()=>{

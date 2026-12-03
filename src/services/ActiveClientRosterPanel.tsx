@@ -23,7 +23,7 @@ function formatDate(value: string) {
 }
 
 export default function ActiveClientRoster({ staffName, allowedStaff, authorizedPrograms, programsLoading, programsError, onOpenClient, onOpenProgramEnrollment, onOpenService, onOpenBedEnrollment }: Props) {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(true)
   const [selectedProgram, setSelectedProgram] = useState('all')
   const [rows, setRows] = useState<ActiveRosterRow[]>([])
   const [loadedKey, setLoadedKey] = useState('')
@@ -74,7 +74,7 @@ export default function ActiveClientRoster({ staffName, allowedStaff, authorized
     return <button type="button" className="impact-roster-record-link" title={`Open ${label} in COMPASS`} onClick={() => openRecord(action, row)} disabled={disabled}>{value}</button>
   }
 
-  return <details className="impact-roster panel" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+  return <details open className="impact-roster panel" onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary>Active Client Roster</summary>
     <div className="impact-roster-content">
       <div className="impact-roster-toolbar"><button type="button" className="secondary" disabled={!loaded || loading || !!error || !!programsError || programsLoading} onClick={() => void exportRosterWorkbook(visibleRows).catch((reason) => setActionError(String(reason)))}>Export Excel</button>

@@ -11019,6 +11019,7 @@ useEffect(() => {
               <>
                 <ImpactManagementPanel
                   reportRole={impactReportRole}
+                  programStaff={Object.fromEntries((PROGRAM_ENROLLMENT_FIELDS.find((field) => field.field === 'cmps_program')?.options || []).map((program) => [program, staffDirectoryEntries.filter((entry) => getStaffProgramKeys(entry).has(normalize(program)) && (impactAllowedStaff === undefined || impactAllowedStaff.some((name) => normalize(name) === normalize(entry.name)))).map((entry) => entry.name).filter(Boolean)]))}
                   allowedStaff={impactAllowedStaff}
                   staffName={String(user.name || user.email || '').trim()}
                   canViewTeamServices={canViewAllWork || canAccessRoleAdmin}

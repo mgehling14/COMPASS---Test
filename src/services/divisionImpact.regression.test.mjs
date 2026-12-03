@@ -41,11 +41,11 @@ test('Division loader combines canonical authorized programs, clients and classi
   await assert.rejects(loader({...scope,canViewTeam:false},'month',signal),/division reporting access/)
   const before=requests.length; assert.equal((await loader({...scope,authorizedPrograms:[]},'month',signal)).services.length,0); assert.equal(requests.length,before)
 })
-function panel(options={}) {
-  const key=JSON.stringify([true,data.programs.slice().sort().join('|'),data.programs.slice().sort().join('|'),'month']), states=['month',null,{key,data},null,null],updates=[],effects=[];let index=0
+function panel(options={},comparison='clients') {
+  const key=JSON.stringify([true,data.programs.slice().sort().join('|'),data.programs.slice().sort().join('|'),'month']), states=['month',null,{key,data},null,null,comparison,''],updates=[],effects=[];let index=0
   const Component=load('./DivisionImpactPanel.tsx',{
     react:{...React,useState:()=>{const i=index++;return[states[i],value=>updates.push({i,value})]},useMemo:read=>read(),useCallback:fn=>fn,useEffect:fn=>effects.push(fn)},
-    './divisionImpact':{loadDivisionImpact:async()=>data},'./divisionImpactModel':model,'./programImpactModel':demographic,'./impactCohorts':cohorts,
+    './impactWorkbook':{exportServiceWorkbook:async()=>{}},'./divisionImpact':{loadDivisionImpact:async()=>data},'./divisionImpactModel':model,'./programImpactModel':demographic,'./impactCohorts':cohorts,
     './ImpactBars':{__esModule:true,default:load('./ImpactBars.tsx').default},'./ImpactPie':{__esModule:true,default:load('./ImpactPie.tsx').default},
     './ImpactPdfButton':{__esModule:true,default:()=>null},'./ProgramImpactDetail':{__esModule:true,default:()=>null},
   }).default
@@ -53,15 +53,25 @@ function panel(options={}) {
 }
 test('Division renders independent controls, requested demographics, service bars, outcomes and client cohorts',()=>{
   const h=panel(),html=renderToStaticMarkup(h.tree)
-  for(const title of ['Clients Served by Program','Service Hours by Program','Calls by Program','Clients Served by Age','Clients Served by Gender','Clients Served by Special Classification','Services by Service Category','Services by Service','Call Outcomes','New and Continuing Clients by Program']) assert.ok(html.includes(title),title)
+  for(const title of ['Division Summary','Clients Served by Program','Service Counts','Service Hours','Age','Gender','Client Special Classification','Services by Service Category','Services by Service','Call Outcomes','New and Continuing Clients by Program']) assert.ok(html.includes(title),title)
   assert.doesNotMatch(html,/Clients Served by Race|Clients Served by Ethnicity|Bed Nights|Group Sessions/)
   const nodes=elements(h.tree);nodes.find(n=>n.type==='button'&&n.props.children==='This Week').props.onClick();assert.deepEqual(h.updates.at(-1),{i:0,value:'week'})
-  nodes.find(n=>n.props.title==='Calls by Program').props.onPick('REACH Center');assert.equal(h.updates.at(-1).value.selection.calls[0].source,'reach-service')
+  elements(panel({},'calls').tree).find(n=>n.props.title==='Calls by Program').props.onPick('REACH Center');const callPanel=panel({},'calls');elements(callPanel.tree).find(n=>n.props.title==='Calls by Program').props.onPick('REACH Center');assert.equal(callPanel.updates.at(-1).value.selection.calls[0].source,'reach-service')
   const checkbox=nodes.find(n=>n.type==='input');checkbox.props.onChange({target:{checked:false}});assert.equal(h.updates.at(-1).i,1)
 })
 test('Division suppresses results and loads when access is missing, loading or failed',()=>{
   for(const options of [{canViewTeam:false},{programsLoading:true},{programsError:'Denied'}]){
     const h=panel(options),before=h.updates.length;h.effects[0]();assert.equal(h.updates.length,before)
     assert.doesNotMatch(renderToStaticMarkup(h.tree),/division-impact-bars|impact-cohort-stack/)
+  }
+})
+
+ test('Division Summary switches all four metrics without changing contributing record identities',()=>{
+  for(const [kind,label] of [['clients','Clients Served by Program'],['services','Service Counts by Program'],['hours','Service Hours by Program'],['calls','Calls by Program']]){
+    const h=panel({},kind),nodes=elements(h.tree),chart=nodes.find(n=>n.props.title===label);
+    assert.ok(chart,label);chart.props.onPick('REACH Center');const selection=h.updates.at(-1).value.selection;
+    assert.deepEqual((kind==='clients'?selection.clients:kind==='calls'?selection.calls:selection.services).map(r=>r.id),kind==='clients'?['c1']:kind==='calls'?[data.calls[0].id]:['s1','s2']);
+    const labelButton=nodes.find(n=>n.type==='button'&&n.props.children==='Service Counts');labelButton.props.onClick();assert.deepEqual(h.updates.at(-1),{i:5,value:'services'});
+    const reach=chart.props.items.find(r=>r.label==='REACH Center'),dv=chart.props.items.find(r=>r.label==='Autumn House');assert.equal(reach.color,'#008c99');assert.equal(dv.color,'#7d256e');
   }
 })

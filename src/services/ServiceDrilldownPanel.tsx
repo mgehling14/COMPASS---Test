@@ -17,7 +17,7 @@ export default function ServiceDrilldownPanel({ allowedStaff, staffName, canView
   const [selectedStaff, setSelectedStaff] = useState<string[] | null>(null)
   const [exportError, setExportError] = useState('')
   const staffKey = JSON.stringify(allowedStaff)
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(true)
   const [selectedProgram, setSelectedProgram] = useState('all')
   const [dateRange, setDateRange] = useState(defaultServiceDrilldownDates)
   const { startDate, endDate } = dateRange
@@ -46,7 +46,7 @@ export default function ServiceDrilldownPanel({ allowedStaff, staffName, canView
   const summary = useMemo(() => summarizeServiceDrilldown(rows), [rows])
   const loaded = accessReady && result?.key === requestKey
   const failure = error?.key === requestKey ? error.message : ''
-  return <details className="impact-roster panel impact-service-drilldown" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+  return <details open className="impact-roster panel impact-service-drilldown" onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary>Service Drilldown</summary>
     <div className="impact-roster-content">
       <div className="impact-roster-toolbar">

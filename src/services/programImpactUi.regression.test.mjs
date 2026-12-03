@@ -18,13 +18,14 @@ const client = { id: 'c1', recordId: 'CP-1', name: 'Example', dob: '2000-01-01',
 const bed = { id: 'b1', recordId: 'BE-1', clientId: 'c1', clientRecordId: 'CP-1', clientName: 'Example', program: 'Autumn House', enrollmentId: 'e1', enrollmentRecordId: 'PE-1', checkIn: '2026-11-01', checkOut: '2026-11-03' }
 const call = { id: 'h1', recordId: 'HL-1', clientId: 'c1', date: '2026-11-30', program: 'REACH Center', contactType: 'Phone Call' }
 function panel(program = 'REACH Center', options = {}) {
-  const key = JSON.stringify(['Alex', true, program, program, 'month', undefined])
+  const key = JSON.stringify(['Alex', true, program, program, 'month', JSON.stringify(options.allowedStaff)])
   const data = { program, from: '2026-11-01', toExclusive: '2026-12-01', today: '2026-12-01', clients: [client], services: [{ ...service, program }], calls: [call], beds: [bed] }
   const states = [null, 'month', program, { key, data }, null, null], updates = [], effects = []
   let index = 0
   const Component = loadComponent('./ProgramImpactPanel.tsx', {
     react: { ...React, useState: () => { const stateIndex = index++; return [states[stateIndex], (value) => updates.push({ stateIndex, value })] }, useMemo: (read) => read(), useCallback: (fn) => fn, useEffect: (effect) => effects.push(effect) },
     './programImpact': { loadProgramImpact: async () => data },
+    './impactWorkbook': { exportServiceWorkbook: async () => {} },
     './programImpactModel': model,
     './ProgramImpactDetail': { __esModule: true, default: () => null },
     './ImpactBars': { __esModule: true, default: loadComponent('./ImpactBars.tsx', {}) },
@@ -112,4 +113,9 @@ test('Program detail links dispatch exact record identities and close only when 
   assert.deepEqual(opened, [['client', 'c1', 'CP-1'], ['enrollment', 'e1', 'PE-1'], ['bed', 'b1', 'BE-1'], ['call', 'h1', 'HL-1']])
   assert.equal(closed.length, 3)
   assert.match(updates[0], /permissions/)
+})
+
+test('Program staff choices include assigned colleagues with no period activity while preserving allowed scope',()=>{
+  const h=panel('Autumn House',{programStaff:{'Autumn House':['Cayla','Elle','Outside']},allowedStaff:['Alex','Cayla','Elle']}),nodes=elements(h.tree),filter=nodes.find(n=>Array.isArray(n.props.options));
+  assert.deepEqual(filter.props.options,['Alex','Cayla','Elle']);assert.match(renderToStaticMarkup(h.tree),/Service Summary/);const elle=nodes.find(n=>n.type==='button'&&n.props['aria-label']==='Elle: 0 services. View records');assert.ok(elle);elle.props.onClick();assert.deepEqual(h.updates.at(-1).value.selection.services,[]);
 })
