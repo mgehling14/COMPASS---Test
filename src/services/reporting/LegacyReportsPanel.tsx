@@ -63,14 +63,14 @@ function defaults(): Record<string, unknown> {
 }
 function download(content: string, name: string, type = 'text/csv;charset=utf-8') { const url = URL.createObjectURL(new Blob([content], { type })), link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
 export default function LegacyReportsPanel({ canView, canManage }: { canView: boolean; canManage: boolean }) {
-  const [selected, setSelected] = useState(quarterlyReports[0]?.id || catalog.reports[0].id)
+  const [selected, setSelected] = useState('')
   const [parameters, setParameters] = useState<Record<string, unknown>>(() => ({ ...defaults(), ...quarterlyDefaults('des-dv') })), [mappings, setMappings] = useState<ReportMappings>(() => structuredClone(DEFAULT_REPORT_MAPPINGS))
   const [result, setResult] = useState<LegacyReportResult | null>(null), [busy, setBusy] = useState(false), [progress, setProgress] = useState(''), [error, setError] = useState('')
   const [mappingTable, setMappingTable] = useState('ProgramEnrollment'), [schema, setSchema] = useState<ReportSchema | null>(null), [schemaBusy, setSchemaBusy] = useState(false)
   const [expandDetails, setExpandDetails] = useState(false)
   const [nativeOptions, setNativeOptions] = useState<NativeDesDvOptions>(() => structuredClone(DEFAULT_NATIVE_DES_DV_OPTIONS))
   const request = useRef<AbortController | null>(null), schemaRequest = useRef<AbortController | null>(null)
-  const report = useMemo(() => prepareQuarterlyReport(prepareNativeDesDvReport(catalog.reports.find((entry) => entry.id === selected)!)), [selected]), plan = useMemo(() => isSaspMuskieReport(report) ? planSaspMuskieReport() : isGlendaleReport(report) ? planGlendaleReport() : isDesBosReport(report) ? planDesBosReport(report) : planLegacyReport(report, catalog), [report])
+  const report = useMemo(() => prepareQuarterlyReport(prepareNativeDesDvReport((catalog.reports.find((entry) => entry.id === selected) ?? quarterlyReports[0] ?? catalog.reports[0]))), [selected]), plan = useMemo(() => isSaspMuskieReport(report) ? planSaspMuskieReport() : isGlendaleReport(report) ? planGlendaleReport() : isDesBosReport(report) ? planDesBosReport(report) : planLegacyReport(report, catalog), [report])
   const quarterly = quarterlyFamily(report)
   let selectedPeriod: QuarterlyPeriod | null = null, periodError = ''
   if (quarterly) { try { selectedPeriod = quarterlyPeriod(quarterly, parameters.Fiscal_Year, parameters.Quarter) } catch (failure) { periodError = String((failure as Error).message) } }
@@ -127,12 +127,13 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
         <label className="reporting-report-selector">
           Report
           <select value={selected} disabled={selectionDisabled} onChange={event => chooseReport(event.target.value)}>
+            <option value="">Select a report</option>
             {choices.map(entry => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
           </select>
         </label>
       </nav>
 
-      <div className="reporting-content">
+      {selected ? <div className="reporting-content">
         <header className="reporting-heading">
           <h2>{family?.title ?? report.title}</h2>
           {family ? <p>{family.description}</p> : null}
@@ -350,7 +351,7 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
             </details>
           </details>
         ) : null}
-      </div>
+      </div> : <div className="reporting-content"><header className="reporting-heading"><h2>Reporting</h2><p>Select a report above to choose its parameters and run it.</p></header></div>}
     </article>
   )
 }

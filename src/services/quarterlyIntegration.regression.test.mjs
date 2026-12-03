@@ -324,6 +324,10 @@ test('fiscal year is a dropdown and changing it updates the quarterly period', (
     if (tree.type === 'select' && String(tree.props.value) === '2027') return tree
     return React.Children.toArray(tree.props.children).map(yearSelect).find(Boolean)
   }
+  const initial = hooks.render(Panel, props)
+  assert.match(renderToStaticMarkup(initial), /value="" selected="">Select a report/)
+  assert.doesNotMatch(renderToStaticMarkup(initial), /Run report|Report parameters/)
+  initial.props.children[0].props.children.props.children[1].props.onChange({ target: { value: catalog.reports.find(entry => entry.title.includes('Quarterly Report - Exhibit F')).id } })
   const select = yearSelect(hooks.render(Panel, props))
   assert.ok(select, 'the selected fiscal year is a native select')
   select.props.onChange({ target: { value: '2026' } })

@@ -32,8 +32,9 @@ const catalog = JSON.parse(readFileSync(new URL('./reporting/legacyReportCatalog
 const defaultMappings = { ProgramEnrollment: { alias: 'cmps_programenrollment1s', fields: {} } }
 const defaultOptions = { outreachCountDate: 'service', allowClientTypeFallback: true }
 function panel(native = true) {
-  return compile(panelSource, {
-    react: React, 'react/jsx-runtime': jsx,
+  let firstState = true
+  const Component = compile(panelSource, {
+    react: { ...React, useState(initial) { const value = firstState && initial === '' ? catalog.reports[0].id : initial; firstState = false; return React.useState(value) } }, 'react/jsx-runtime': jsx,
     './legacyReportCatalog.json': { default: catalog },
     './reportMappings': { DEFAULT_REPORT_MAPPINGS: defaultMappings, legacyLabel: (value) => value },
     './reportDataverse': { readReportSchema() { throw new Error('No metadata reads during render') } },
@@ -56,6 +57,7 @@ function panel(native = true) {
     './nativeDesDvPlan': { DEFAULT_NATIVE_DES_DV_OPTIONS: defaultOptions, isNativeDesDvReport: () => native, prepareNativeDesDvReport: (report) => report },
     './LegacyReports.css': {}, './ReportingWorkspace.css': {},
   }).default
+  return props => { firstState = true; return React.createElement(Component, props) }
 }
 test('Reporting users can select and run reports, but only admins see mapping/counting/SQL setup', () => {
   for (const native of [true, false]) {
