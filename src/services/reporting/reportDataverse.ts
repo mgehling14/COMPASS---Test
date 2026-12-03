@@ -184,7 +184,11 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
       if (mapping.enrollmentLookup) await verifyLookup(schema, mapping.enrollmentLookup, mappings.ProgramEnrollment.alias)
       if (mapping.householdLookup) await verifyLookup(schema, mapping.householdLookup, mappings.Household.alias)
       for (const parent of [clientLookup ? 'Client_Profile' : '', mapping.enrollmentLookup ? 'ProgramEnrollment' : '', mapping.householdLookup ? 'Household' : ''].filter(Boolean)) if (result.unavailable[parent]) throw new Error(`Cannot verify linked ${parent} report eligibility: ${result.unavailable[parent]}`)
-      const labels = await choices(schema, [...physical], signal)
+      const requiredColumns = [...new Set([...wanted].flatMap(legacy => {
+        const field = mappingField(mapping, legacy)
+        return field === '$funder' ? funderSourceColumns(schema) : field.startsWith('$') ? [] : [field]
+      }))]
+      let labels: Record<string, Record<string, string>>
       // Supplemental native-report fields must not disable the established
       // cohort when an optional column is absent or cannot be decoded.
       const optional = new Set<string>()
@@ -201,25 +205,24 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
           ;(result.unavailableFields ||= {})[`${name}.${legacy}`] = String((error as Error)?.message || error)
         }
       }
-      if (optionalColumns.size) {
-        try {
-          Object.assign(labels, await choices(schema, [...new Set([...optionalColumns.values()].flat())], signal))
-        } catch {
-          signal.throwIfAborted()
-          // A denied optional choice must not disable unrelated optional fields.
-          for (const [legacy, columns] of optionalColumns) {
-            try { Object.assign(labels, await choices(schema, columns, signal)) }
-            catch (error) {
-              signal.throwIfAborted()
-              ;(result.unavailableFields ||= {})[`${name}.${legacy}`] = String((error as Error)?.message || error)
-              optionalColumns.delete(legacy)
-            }
+      try {
+        labels = await choices(schema, [...new Set([...requiredColumns, ...[...optionalColumns.values()].flat()])], signal)
+      } catch {
+        signal.throwIfAborted()
+        // Required decoding stays strict; isolate a denied optional column.
+        labels = await choices(schema, requiredColumns, signal)
+        for (const [legacy, columns] of optionalColumns) {
+          try { Object.assign(labels, await choices(schema, columns, signal)) }
+          catch (error) {
+            signal.throwIfAborted()
+            ;(result.unavailableFields ||= {})[`${name}.${legacy}`] = String((error as Error)?.message || error)
+            optionalColumns.delete(legacy)
           }
         }
-        for (const [legacy, columns] of optionalColumns) {
-          for (const column of columns) physical.add(column)
-          wanted.add(legacy); optional.add(legacy)
-        }
+      }
+      for (const [legacy, columns] of optionalColumns) {
+        for (const column of columns) physical.add(column)
+        wanted.add(legacy); optional.add(legacy)
       }
       const selects = [...physical].map((field) => schema.Attributes.find((attribute) => attribute.LogicalName === field)?.AttributeType === 'Lookup' ? `_${field}_value` : field)
       if (clientLookup) selects.push(`_${clientLookup}_value`)

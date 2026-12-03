@@ -90,7 +90,7 @@ test('reader keeps eligible rows, decoded optional choices, and verified parent 
   assert.ok(h.events.indexOf('Client_Profile') < h.events.indexOf('ProgramEnrollment'))
   assert.ok(h.events.indexOf('ProgramEnrollment') < h.events.indexOf('Services'))
   assert.equal(h.calls.filter(call => call.entityName === 'EntityDefinitions').length, 5, 'one schema read per table in this snapshot')
-  assert.equal(h.calls.length, 23, 'choice metadata is grouped instead of requested once per optional field')
+  assert.equal(h.calls.length, 18, 'each table decodes required and optional choices in one metadata request')
   assert.ok(h.peak > 1 && h.peak <= 4, 'independent child requests overlap with a bounded connector load')
   const percentages = h.progress.map(entry => entry.percent).filter(value => value !== undefined)
   assert.deepEqual(percentages, [0, 17, 34, 51, 68, 85])
@@ -104,8 +104,24 @@ test('one optional choice failure preserves other fields and the established coh
   assert.match(snapshot.unavailableFields['Services.Measure1'], /Choice access denied/)
 })
 
+test('archive and exclusion filters do not fetch unused display-choice metadata', async () => {
+  const h = harness({ denyChoice: 'cmps_isarchived' }), snapshot = await h.run()
+  assert.equal(snapshot.tables.Client_Profile.length, 1)
+  assert.equal(snapshot.tables.Services.length, 1)
+  for (const call of h.calls.filter(call => call.entityName.includes('PicklistAttributeMetadata'))) {
+    assert.doesNotMatch(call.$filter, /cmps_isarchived|cmps_excludefromreports/)
+  }
+})
+
+test('required choice metadata failure still makes its source unavailable', async () => {
+  const snapshot = await harness({ denyChoice: 'cmps_program' }).run()
+  assert.match(snapshot.unavailable.ProgramEnrollment, /Choice access denied/)
+  assert.match(snapshot.unavailable.Services, /Cannot verify linked ProgramEnrollment/)
+  assert.equal(snapshot.tables.Event.length, 1)
+})
+
 test('abort rejects the whole snapshot rather than returning a partial report', async () => {
-  for (const abortAt of [7, 20]) await assert.rejects(harness({ abortAt, latency: 1 }).run(), { name: 'AbortError' })
+  for (const abortAt of [7, 14]) await assert.rejects(harness({ abortAt, latency: 1 }).run(), { name: 'AbortError' })
 })
 
 test('metadata reuse is scoped to one snapshot and never reuses report records across runs', async () => {
