@@ -1,3 +1,4 @@
+import { reportDateDisplay } from './reportDateDisplay'
 import { DES_BOS_EXHIBIT_A_DATASET, DES_BOS_EXHIBIT_A_ID, DES_BOS_EXHIBIT_D_DATASET } from './desBosPlan'
 import type { LegacyReport, LegacyReportResult, ReportRow } from './reportTypes'
 
@@ -10,10 +11,6 @@ function monthLabel(value: unknown): string {
   return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1)))
 }
 
-function shortDate(value: unknown): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''))
-  return match ? `${Number(match[2])}/${Number(match[3])}/${match[1].slice(-2)}` : String(value || '')
-}
 
 function unavailable(result: LegacyReportResult, name: string) {
   const dataset = result.datasets[name]
@@ -54,14 +51,14 @@ function ExhibitD({ result }: { result: LegacyReportResult }) {
     <header><h3>Exhibit D</h3><p>Arizona Department of Economic Security</p><h4>Mainstream Service Referral Log</h4></header>
     <dl className="des-bos-form-meta"><div><dt>Agency Name:</dt><dd>A New Leaf</dd></div><div><dt>Program:</dt><dd>CAAFA Shelter</dd></div></dl>
     {rows.length === 0 ? <p className="hint">No matching referral records were found for the selected month.</p>
-      : <div className="legacy-report-scroll"><table><caption>{rows.length.toLocaleString()} referral row(s)</caption><thead><tr>{EXHIBIT_D_COLUMNS.map(([, label]) => <th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={`${cell(row, '__reportRowId')}-${index}`}>{EXHIBIT_D_COLUMNS.map(([field]) => <td key={field}>{field === 'DateReferred' ? shortDate(row[field]) : cell(row, field)}</td>)}</tr>)}</tbody></table></div>}
+      : <div className="legacy-report-scroll"><table><caption>{rows.length.toLocaleString()} referral row(s)</caption><thead><tr>{EXHIBIT_D_COLUMNS.map(([, label]) => <th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={`${cell(row, '__reportRowId')}-${index}`}>{EXHIBIT_D_COLUMNS.map(([field]) => <td key={field}>{field === 'DateReferred' ? reportDateDisplay(row[field]) : cell(row, field)}</td>)}</tr>)}</tbody></table></div>}
   </section>
 }
 
 export default function DesBosReportView({ report, result, parameters }: { report: LegacyReport; result: LegacyReportResult; parameters: Record<string, unknown> }) {
   const month = String(parameters.ReportMonth || '')
   return <div className="legacy-report-output des-bos-report-output">
-    <p className="hint">Report month: {monthLabel(month)}. Generated {result.generatedAt}.</p>
+    <p className="hint">Report month: {monthLabel(month)}. Generated {reportDateDisplay(result.generatedAt)}.</p>
     {report.id === DES_BOS_EXHIBIT_A_ID ? <ExhibitA result={result} month={month} /> : <ExhibitD result={result} />}
   </div>
 }

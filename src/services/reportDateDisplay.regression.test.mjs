@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import vm from 'node:vm'
+import ts from 'typescript'
+import * as React from 'react'
+import * as jsx from 'react/jsx-runtime'
+import { renderToStaticMarkup } from 'react-dom/server'
+function compile(name, dependencies = {}) {
+  const module = { exports: {} }
+  const source = readFileSync(new URL('./reporting/' + name, import.meta.url), 'utf8')
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
+  vm.runInNewContext(js, { module, exports: module.exports, Date, Intl, require: key => { assert.ok(key in dependencies, key); return dependencies[key] } })
+  return module.exports
+}
+const dates = compile('reportDateDisplay.ts')
+test('report date display pads dates and preserves date-only days without timezone conversion', () => {
+  assert.equal(dates.reportDateDisplay('2026-01-02'), '01/02/2026')
+  assert.equal(dates.reportDateDisplay('1/2/2026'), '01/02/2026')
+  assert.equal(dates.reportDateDisplay('2026-12-31T23:30:00-07:00'), '12/31/2026 23:30:00-07:00')
+  assert.equal(dates.reportDateDisplay('Report dates: 2026-10-01 through 2026-12-31'), 'Report dates: 10/01/2026 through 12/31/2026')
+  assert.equal(dates.reportDateDisplay('81234567-1234-4567-8910-000000000001'), '81234567-1234-4567-8910-000000000001')
+  assert.equal(dates.reportDateDisplay('=HYPERLINK("x","y")'), '=HYPERLINK("x","y")')
+  assert.equal(dates.reportDateDisplay(null), '')
+})
+test('quarterly report period and table dates use MM/DD/YYYY while input remains ISO', () => {
+  const View = compile('QuarterlyReportView.tsx', {
+    react: React, 'react/jsx-runtime': jsx, './reportDateDisplay': dates,
+    '../desDvReport': { reportCsv: () => '' }, './quarterlyReport': { quarterlySummaryRows: () => [] }, './QuarterlyReports.css': {},
+  }).default
+  const result = { generatedAt: '2026-12-02T20:00:00Z', displayIds: {}, warnings: [], datasets: {}, quarterly: {
+    family: 'voca', period: { fiscalYear: 2027, quarter: 1, start: '2026-10-01', end: '2026-12-31', calendar: 'October–September fiscal year' }, program: 'All eligible programs', metrics: [], rules: [], downloads: [],
+    sections: [{ id: 'clients', title: 'Client dates', tab: 'clients', columns: [{ key: 'Date', label: 'Date' }], rows: [{ Date: '2026-10-09' }] }],
+  } }
+  const html = renderToStaticMarkup(React.createElement(View, { result }))
+  assert.match(html, /10\/01\/2026 – 12\/31\/2026/)
+  assert.match(html, /10\/09\/2026/)
+  assert.doesNotMatch(html, /2026-10-01|2026-10-09|2026-12-31/)
+  assert.equal(result.quarterly.period.start, '2026-10-01')
+  assert.equal(result.quarterly.sections[0].rows[0].Date, '2026-10-09')
+})

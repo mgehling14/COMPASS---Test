@@ -1,3 +1,4 @@
+import { reportDateDisplay } from './reportDateDisplay'
 import { Component, useMemo, useState, type ReactNode } from 'react'
 import { evaluateRdl, formatReportValue } from './rdlExpressions'
 import { intersectReportCell, reportTableAxes } from './rdlLayout'
@@ -13,7 +14,7 @@ class ReportSectionBoundary extends Component<{ children: ReactNode; label: stri
 function ItemText({ item, context, displayIds }: { item: TextItem; context: ExpressionContext; displayIds: Record<string, string> }) {
   if (item.hidden && evaluateRdl(item.hidden.startsWith('=') ? item.hidden : item.hidden === 'true' ? '=True' : '=False', context)) return null
   return <div style={style(item.style, context)}>{item.paragraphs.map((paragraph, index) => <div key={index}>{paragraph.map((run, position) => {
-    const value = evaluateRdl(run.value, context), displayed = typeof value === 'string' && displayIds[value] ? displayIds[value] : formatReportValue(value, run.style.Format || item.style.Format)
+    const value = evaluateRdl(run.value, context), displayed = typeof value === 'string' && displayIds[value] ? displayIds[value] : reportDateDisplay(formatReportValue(value, run.style.Format || item.style.Format))
     return <span key={position} style={style(run.style, context)}>{displayed}</span>
   })}</div>)}</div>
 }
@@ -22,7 +23,7 @@ function style(values: ReportStyle, context: ExpressionContext): React.CSSProper
   return { backgroundColor: value('BackgroundColor'), color: value('Color'), fontSize: value('FontSize'), fontWeight: value('FontWeight') as React.CSSProperties['fontWeight'], fontStyle: value('FontStyle'), textAlign: value('TextAlign') as React.CSSProperties['textAlign'], whiteSpace: 'pre-wrap' }
 }
 function ReportItems({ items, context, result }: { items: ReportItem[]; context: ExpressionContext; result: LegacyReportResult }) {
-  return <>{items.map((item, index) => <ReportSectionBoundary key={`${item.name}-${index}-${result.generatedAt}`} label={item.name}>{item.kind === 'text' ? <ItemText item={item} context={context} displayIds={result.displayIds} /> : <ReportTable table={item} context={context} result={result} />}</ReportSectionBoundary>)}</>
+  return <>{items.map((item, index) => <ReportSectionBoundary key={`${item.name}-${index}-${reportDateDisplay(result.generatedAt)}`} label={item.name}>{item.kind === 'text' ? <ItemText item={item} context={context} displayIds={result.displayIds} /> : <ReportTable table={item} context={context} result={result} />}</ReportSectionBoundary>)}</>
 }
 function ReportTable({ table, context, result }: { table: TableItem; context: ExpressionContext; result: LegacyReportResult }) {
   const [page, setPage] = useState(0)
@@ -58,5 +59,5 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
 export default function LegacyReportView({ report: sourceReport, result, parameters, expandDetails = false }: { report: LegacyReport; result: LegacyReportResult; parameters: Record<string, unknown>; expandDetails?: boolean }) {
   const report = useMemo(() => prepareOvwReportLayout(sourceReport), [sourceReport])
   const context = useMemo<ExpressionContext>(() => ({ rows: [], parameters, scopes: Object.fromEntries(Object.entries(result.datasets).filter(([, dataset]) => !dataset.unavailable).map(([name, dataset]) => [name, dataset.rows || []])), globals: { ExecutionTime: result.generatedAt, ReportName: report.title, ReportServerUrl: '', ReportFolder: 'COMPASS Reports', ExpandDetails: expandDetails } }), [expandDetails, parameters, report.title, result])
-  return <div className="legacy-report-output"><h3>{report.title}</h3><p className="hint">Generated {result.generatedAt}. Current program labels are shown; source calculations use compatibility labels to preserve legacy grouping.</p><ReportItems items={report.items} context={context} result={result} /></div>
+  return <div className="legacy-report-output"><h3>{report.title}</h3><p className="hint">Generated {reportDateDisplay(result.generatedAt)}. Current program labels are shown; source calculations use compatibility labels to preserve legacy grouping.</p><ReportItems items={report.items} context={context} result={result} /></div>
 }

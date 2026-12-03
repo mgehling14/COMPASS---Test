@@ -255,7 +255,7 @@ test('the actual summary CSV keeps unavailable sections, unknown classifications
 test('report navigation denies unauthorized use and routes a Reporting user to the unified VOCA result', async () => {
   const { snapshot } = fixture()
   let reads = 0
-  const setup = { readSnapshot: async () => { reads++; return snapshot }, DateClass: fixedDate('2025-11-15T19:00:00Z') }
+  const setup = { readSnapshot: async (...args) => { reads++; args[3]('Prepared report sources', 50); return snapshot }, DateClass: fixedDate('2025-11-15T19:00:00Z') }
   const Panel = moduleLoader(setup)('LegacyReportsPanel').default
   const render = props => renderToStaticMarkup(React.createElement(Panel, props))
   const denied = render({ canView: false, canManage: false })
@@ -278,10 +278,15 @@ test('report navigation denies unauthorized use and routes a Reporting user to t
   const navigation = hooks.render(DrivenPanel, props).props.children[0]
   navigation.props.children.props.children[1].props.onChange({ target: { value: 'voca-quarterly-client-data-v26-0' } })
   button(hooks.render(DrivenPanel, props), 'Run report').props.onClick()
+  const pending = renderToStaticMarkup(hooks.render(DrivenPanel, props))
+  assert.match(pending, /class="reporting-progress"/)
+  assert.match(pending, /<progress[^>]*value="50"[^>]*aria-label="Report progress"/)
+  assert.doesNotMatch(pending, /Building report|Loading/)
   await setImmediate()
   assert.equal(reads, 1)
   const result = renderToStaticMarkup(hooks.render(DrivenPanel, props))
   assert.match(result, /VOCA Quarterly · FY2026 Q1/)
+  assert.doesNotMatch(result, /class="reporting-progress"/)
   assert.match(result, /Receiving client demographics/)
   assert.match(result, /VOCA direct services/)
 })
@@ -333,7 +338,22 @@ test('fiscal year is a dropdown and changing it updates the quarterly period', (
   select.props.onChange({ target: { value: '2026' } })
   const html = renderToStaticMarkup(hooks.render(Panel, props))
   assert.match(html, /value="2026" selected="">FY2026/)
-  assert.match(html, /Oct 1, 2025/)
-  assert.match(html, /Dec 31, 2025/)
+  assert.match(html, /10\/01\/2025/)
+  assert.match(html, /12\/31\/2025/)
   assert.doesNotMatch(html, /reporting-sidebar|type="number"/)
+})
+
+
+test('cancelling a report removes its progress indicator and retains no partial result', async () => {
+  const hooks = hookHarness()
+  const Panel = moduleLoader({ react: hooks.react, readSnapshot: async (_required, _mappings, signal) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('Cancelled')), { once: true })) })('LegacyReportsPanel').default
+  const props = { canView: true, canManage: false }
+  hooks.render(Panel, props).props.children[0].props.children.props.children[1].props.onChange({ target: { value: 'voca-quarterly-client-data-v26-0' } })
+  button(hooks.render(Panel, props), 'Run report').props.onClick()
+  assert.match(renderToStaticMarkup(hooks.render(Panel, props)), /aria-label="Report progress"/)
+  button(hooks.render(Panel, props), 'Cancel').props.onClick()
+  await setImmediate()
+  const html = renderToStaticMarkup(hooks.render(Panel, props))
+  assert.match(html, /Cancelled; no partial report retained/)
+  assert.doesNotMatch(html, /class="reporting-progress"|quarterly-output/)
 })

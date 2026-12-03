@@ -81,7 +81,7 @@ export function getQuarterlyReadPlan(family: QuarterlyFamily, period: QuarterlyP
   return { required, dateScopes, optionalFields }
 }
 
-export function readQuarterlySnapshot(input: Pick<QuarterlyInput, 'family' | 'period'>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string) => void = () => {}): Promise<ReportSnapshot> {
+export function readQuarterlySnapshot(input: Pick<QuarterlyInput, 'family' | 'period'>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string, percent?: number) => void = () => {}): Promise<ReportSnapshot> {
   const { required, dateScopes, optionalFields } = getQuarterlyReadPlan(input.family, input.period)
   return loadReportSnapshot(required, mappings, signal, progress, dateScopes, optionalFields)
 }

@@ -51,7 +51,7 @@ const familyDisplay: Record<QuarterlyFamily, { label: string; caption: string; t
     title: 'Program Metrics', description: 'Quarterly and fiscal year-to-date activity for one program.',
   },
 }
-const periodDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+const periodDate = new Intl.DateTimeFormat('en-US', { month: '2-digit', day: '2-digit', year: 'numeric', timeZone: 'UTC' })
 function quarterlyDefaults(family: QuarterlyFamily): Record<string, unknown> {
   const now = new Date(), startMonth = family === 'program-metrics' ? 6 : 9
   return { Fiscal_Year: now.getFullYear() + Number(now.getMonth() >= startMonth), Quarter: `Q${Math.floor((now.getMonth() - startMonth + 12) % 12 / 3) + 1}`, Program_Name: 'DVSTOP' }
@@ -68,6 +68,7 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
   const [result, setResult] = useState<LegacyReportResult | null>(null), [busy, setBusy] = useState(false), [progress, setProgress] = useState(''), [error, setError] = useState('')
   const [mappingTable, setMappingTable] = useState('ProgramEnrollment'), [schema, setSchema] = useState<ReportSchema | null>(null), [schemaBusy, setSchemaBusy] = useState(false)
   const [expandDetails, setExpandDetails] = useState(false)
+  const [progressPercent, setProgressPercent] = useState<number | undefined>(undefined)
   const [nativeOptions, setNativeOptions] = useState<NativeDesDvOptions>(() => structuredClone(DEFAULT_NATIVE_DES_DV_OPTIONS))
   const request = useRef<AbortController | null>(null), schemaRequest = useRef<AbortController | null>(null)
   const report = useMemo(() => prepareQuarterlyReport(prepareNativeDesDvReport((catalog.reports.find((entry) => entry.id === selected) ?? quarterlyReports[0] ?? catalog.reports[0]))), [selected]), plan = useMemo(() => isSaspMuskieReport(report) ? planSaspMuskieReport() : isGlendaleReport(report) ? planGlendaleReport() : isDesBosReport(report) ? planDesBosReport(report) : planLegacyReport(report, catalog), [report])
@@ -86,7 +87,7 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
   useEffect(() => () => { request.current?.abort(); schemaRequest.current?.abort() }, [])
   useEffect(() => { if (!canView) { request.current?.abort(); schemaRequest.current?.abort(); setResult(null) } }, [canView])
   useEffect(() => { if (!canManage) { schemaRequest.current?.abort(); setSchema(null); setMappings(structuredClone(DEFAULT_REPORT_MAPPINGS)); setNativeOptions(structuredClone(DEFAULT_NATIVE_DES_DV_OPTIONS)) } }, [canManage])
-  function clear() { setResult(null); setError(''); setProgress('') }
+  function clear() { setResult(null); setError(''); setProgress(''); setProgressPercent(undefined) }
   function chooseReport(id: string) { const family = quarterlyFamily({ id }); setSelected(id); setParameters(current => ({ ...current, ...(family ? quarterlyDefaults(family) : defaults()) })); clear() }
   function changeField(field: string, value: string) { if (!canManage) return; setMappings((current) => ({ ...current, [mappingTable]: { ...current[mappingTable], fields: { ...current[mappingTable].fields, [field]: value } } })); clear() }
   async function inspectSchema() {
@@ -99,16 +100,18 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
     if (quarterly && periodError) { setError(periodError); return }
     if (!quarterly && parameters.ReportPeriodStart && parameters.ReportPeriodEnd && String(parameters.ReportPeriodStart) > String(parameters.ReportPeriodEnd)) { setError('Report end must be on or after start.'); return }
     for (const field of report.parameters) if (parameters[field.name] === '' || parameters[field.name] === undefined) { setError(`${field.prompt} is required.`); return }
-    const controller = new AbortController(); request.current = controller; setBusy(true); setError(''); setResult(null)
+    const startedAt = Date.now()
+    const controller = new AbortController(); request.current = controller; setBusy(true); setError(''); setResult(null); setProgress('Preparing report'); setProgressPercent(undefined)
+    const onProgress = (message: string, percent?: number) => { setProgress(message); if (percent !== undefined) setProgressPercent(value => Math.max(value ?? 0, Math.min(99, percent))) }
     try {
-      const current = quarterly ? await runQuarterlyReport(report, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, setProgress) : sasp
-        ? await runSaspMuskieReport(parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, setProgress)
-        : glendale ? await runGlendaleReport(parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, setProgress)
-        : desBos ? await runDesBosReport(report, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, setProgress)
-        : await runLegacyReport(report, catalog, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, setProgress, canManage ? nativeOptions : DEFAULT_NATIVE_DES_DV_OPTIONS)
+      const current = quarterly ? await runQuarterlyReport(report, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress) : sasp
+        ? await runSaspMuskieReport(parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress)
+        : glendale ? await runGlendaleReport(parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress)
+        : desBos ? await runDesBosReport(report, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress)
+        : await runLegacyReport(report, catalog, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress, canManage ? nativeOptions : DEFAULT_NATIVE_DES_DV_OPTIONS)
       controller.signal.throwIfAborted(); setResult(current)
       const ready = report.datasets.filter((dataset) => current.datasets[dataset.name] && !current.datasets[dataset.name].unavailable).length
-      setProgress(quarterly ? 'Report complete. Review data availability and calculation notes before submission.' : `Finished: ${ready} available dataset(s), ${report.datasets.length - ready} unavailable. Review limitations before using the report.`)
+      setProgress(quarterly ? `Report ready in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds. Review data availability and calculation notes before submission.` : `Finished: ${ready} available dataset(s), ${report.datasets.length - ready} unavailable. Review limitations before using the report.`)
     } catch (failure) { if (controller.signal.aborted) setProgress('Cancelled; no partial report retained.'); else setError(String((failure as Error)?.message || failure)) } finally { if (request.current === controller) { request.current = null; setBusy(false) } }
   }
   if (!canView) {
@@ -183,14 +186,17 @@ export default function LegacyReportsPanel({ canView, canManage }: { canView: bo
 
           <div className="reporting-actions">
             <button type="button" className="primary" disabled={selectionDisabled} onClick={() => void run()}>
-              {busy ? 'Building report…' : quarterly ? 'Run report' : 'View Report'}
+              {quarterly ? 'Run report' : 'View Report'}
             </button>
             {busy ? <button type="button" className="secondary" onClick={() => request.current?.abort()}>Cancel</button> : null}
             {result && !quarterly ? <button type="button" className="secondary" onClick={() => window.print()}>Print Displayed Report</button> : null}
           </div>
         </div>
 
-        <p className="reporting-status" role="status">{progress}</p>
+        {busy ? <div className="reporting-progress" role="status">
+          <div className="reporting-progress-label"><strong>Preparing your report</strong><span>{progress.startsWith('Calculat') ? 'Calculating totals' : progress.startsWith('Verif') ? 'Checking report sources' : 'Retrieving records'}</span></div>
+          <progress max={100} value={progressPercent} aria-label="Report progress" />
+        </div> : <p className="reporting-status" role="status">{progress}</p>}
         {error ? <p className="error" role="alert">{error}</p> : null}
 
         {result && quarterly && 'quarterly' in result ? (

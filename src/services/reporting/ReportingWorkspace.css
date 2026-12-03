@@ -333,3 +333,15 @@
 
 .reporting-workspace .reporting-report-selector { display:grid; gap:0.3125rem; max-width:38rem; font-size:0.875rem; font-weight:600; }
 .reporting-workspace .reporting-report-selector select { width:100%; min-width:0; min-height:2.5rem; padding:0.4375rem 0.5625rem; border:1px solid var(--line); border-radius:7px; background:var(--bg-panel); color:var(--text-main); font:400 0.9375rem var(--body-font); }
+
+.reporting-workspace .reporting-progress { margin:1rem 0; padding:1rem; border:1px solid var(--report-line); border-radius:10px; background:var(--report-accent-soft); }
+.reporting-workspace .reporting-progress-label { display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.625rem; font-size:0.8125rem; color:var(--report-muted); }
+.reporting-workspace .reporting-progress-label strong { color:var(--report-ink); font-weight:600; }
+.reporting-workspace .reporting-progress progress { display:block; width:100%; height:0.5rem; border:0; border-radius:999px; overflow:hidden; background:var(--report-line); accent-color:var(--report-accent); }
+.reporting-workspace .reporting-progress progress::-webkit-progress-bar { background:var(--report-line); border-radius:999px; }
+.reporting-workspace .reporting-progress progress::-webkit-progress-value { background:linear-gradient(90deg,var(--accent-strong),var(--accent)); border-radius:999px; transition:width 180ms ease; }
+.reporting-workspace .reporting-progress progress::-moz-progress-bar { background:var(--report-accent); border-radius:999px; }
+.reporting-workspace .reporting-progress progress:indeterminate { background:linear-gradient(90deg,var(--report-line) 20%,var(--report-accent) 50%,var(--report-line) 80%); background-size:200% 100%; animation:report-progress 1.4s ease-in-out infinite; }
+@keyframes report-progress { from { background-position:100% 0; } to { background-position:-100% 0; } }
+@media (prefers-reduced-motion:reduce) { .reporting-workspace .reporting-progress progress { animation:none; } .reporting-workspace .reporting-progress progress::-webkit-progress-value { transition:none; } }
+@media print { .reporting-progress { display:none; } }

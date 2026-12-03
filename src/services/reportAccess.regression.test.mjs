@@ -101,7 +101,7 @@ test('report execution checks view permission and uses default mappings/options 
       canView, canManage: false, quarterly: null, periodError: '', sasp: false, glendale: false, desBos: false, busy: false, schemaBusy: false, parameters: {}, report: { parameters: [], datasets: [] }, catalog,
       mappings: { unsafe: true }, nativeOptions: { unsafe: true }, DEFAULT_REPORT_MAPPINGS: defaultMappings, DEFAULT_NATIVE_DES_DV_OPTIONS: defaultOptions,
       request: { current: null }, AbortController,
-      setBusy() {}, setError() {}, setResult() {}, setProgress() {},
+      setBusy() {}, setError() {}, setResult() {}, setProgress() {}, setProgressPercent() {},
       runLegacyReport: async (_report, _catalog, _params, mappings, _signal, _progress, options) => {
         calls++; assert.equal(mappings, defaultMappings); assert.equal(options, defaultOptions); return { datasets: {} }
       },

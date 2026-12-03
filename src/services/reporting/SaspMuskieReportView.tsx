@@ -1,3 +1,4 @@
+import { reportDateDisplay } from './reportDateDisplay'
 import { useState } from 'react'
 import { downloadSaspSection } from './saspMuskieExport'
 import SaspMuskieDemographics from './SaspMuskieDemographics'
@@ -18,7 +19,7 @@ export default function SaspMuskieReportView({ result, parameters }: { result: L
   const start = String(parameters.ReportPeriodStart || ''), end = String(parameters.ReportPeriodEnd || '')
   return <div className="legacy-report-output sasp-muskie-output">
     <h3>SASP MUSKIE Report — REACH Center</h3>
-    <p>Report dates: {start} through {end} (inclusive). Generated {result.generatedAt}.</p>
+    <p>Report dates: {reportDateDisplay(start)} through {reportDateDisplay(end)} (inclusive). Generated {reportDateDisplay(result.generatedAt)}.</p>
     <p className="hint">Services funder = SASP; linked enrollment program = REACH Center. Monthly results are grouped first, followed by annual results. Periods are clipped to the selected dates; distinct clients are recalculated within each period.</p>
     <p className="hint">Age is calculated from Client Profile DOB at the first qualifying service in each period. Missing demographics remain Unknown; missing minutes do not remove a client or service. Calls counts every qualifying service regardless of Meeting Mode. Client Services and Calls report the same records; do not add their counts together. Review this initial report before official use.</p>
     {error ? <p className="error" role="alert">{error}</p> : null}
@@ -37,7 +38,7 @@ export default function SaspMuskieReportView({ result, parameters }: { result: L
           <h5 className="sasp-muskie-section-heading">{section.title}</h5><p className="hint">{section.description}</p>
           <div className="legacy-report-actions"><button type="button" className="secondary" aria-label={`Download ${frequency} ${section.title} CSV`} disabled={!!unavailable} onClick={() => download('csv')}>Download section CSV</button><button type="button" className="secondary" aria-label={`Download ${frequency} ${section.title} Word`} disabled={!!unavailable} onClick={() => download('word')}>Download section Word</button></div>
           {unavailable ? <p className="legacy-report-unavailable">{dataset?.unavailable || `No ${frequency.toLowerCase()} period data was returned for this section.`} No zero count has been substituted.</p> : [...periodGroups(periodRows).entries()].map(([period, rows]) => <div className="sasp-muskie-period" key={period}>
-            {section.name === 'SASP_ClientsServed' ? <SaspMuskieDemographics rows={rows} /> : <div className="legacy-report-scroll"><table className="sasp-muskie-table"><caption>{period} · {String(rows[0].PeriodStart)} through {String(rows[0].PeriodEnd)}</caption><thead><tr>{section.columns.filter((column) => !column.startsWith('Period')).map((column) => <th scope="col" key={column}>{column.replace(/([a-z])([A-Z])/g, '$1 $2')}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={index} className={row.IsTotal ? 'sasp-muskie-total' : undefined}>{section.columns.filter((column) => !column.startsWith('Period')).map((column) => <td key={column} className={typeof row[column] === 'number' ? 'sasp-muskie-number' : undefined}>{typeof row[column] === 'number' && column === 'KnownHours' ? Number(row[column]).toLocaleString('en-US', { maximumFractionDigits: 2 }) : saspCell(row, column)}</td>)}</tr>)}</tbody></table></div>}
+            {section.name === 'SASP_ClientsServed' ? <SaspMuskieDemographics rows={rows} /> : <div className="legacy-report-scroll"><table className="sasp-muskie-table"><caption>{period} · {reportDateDisplay(rows[0].PeriodStart)} through {reportDateDisplay(rows[0].PeriodEnd)}</caption><thead><tr>{section.columns.filter((column) => !column.startsWith('Period')).map((column) => <th scope="col" key={column}>{column.replace(/([a-z])([A-Z])/g, '$1 $2')}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={index} className={row.IsTotal ? 'sasp-muskie-total' : undefined}>{section.columns.filter((column) => !column.startsWith('Period')).map((column) => <td key={column} className={typeof row[column] === 'number' ? 'sasp-muskie-number' : undefined}>{typeof row[column] === 'number' && column === 'KnownHours' ? Number(row[column]).toLocaleString('en-US', { maximumFractionDigits: 2 }) : reportDateDisplay(saspCell(row, column))}</td>)}</tr>)}</tbody></table></div>}
           </div>)}
         </section>
       })}
