@@ -1,12 +1,13 @@
 import compiledPlans from './nativeReportQueries.json'
 import { NativeReportEvaluator, type QueryNode } from './nativeReportEvaluator'
+import { annualDemographicScope, annualServiceProgram, isAnnualDemographics, redundantAnnualServiceYears } from './annualDemographics'
 import { isNativeDesDvReport, type NativeDesDvOptions } from './nativeDesDvPlan'
 import { runNativeDesDvReport } from './nativeDesDvReport'
 import { currentReportDate, reportDate, reportDay } from '../desDvReport'
 import { applyReportFilters, evaluateRdl, rowValue } from './rdlExpressions'
 import { loadReportSnapshot, type ReportDateScope } from './reportDataverse'
 import { planLegacyReport } from './reportPlan'
-import { buildOvwFiscalCalendar, usesOvwFiscalCalendar } from './ovwFiscalCalendar'
+import { buildOvwFiscalCalendar, desExhibitEDqClients, usesDesExhibitEDqCalendar, usesOvwFiscalCalendar } from './ovwFiscalCalendar'
 import type { ReportMappings } from './reportMappings'
 import type { ExpressionContext, LegacyReport, LegacyReportResult, ReportCatalog, ReportRow } from './reportTypes'
 
@@ -17,6 +18,7 @@ export function bindReportParameters(sql: string, parameters: Record<string, unk
 export async function runLegacyReport(report: LegacyReport, catalog: ReportCatalog, parameters: Record<string, unknown>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string) => void, nativeOptions?: NativeDesDvOptions): Promise<LegacyReportResult> {
   signal.throwIfAborted()
   if (isNativeDesDvReport(report)) return runNativeDesDvReport(report, parameters, mappings, signal, progress, nativeOptions)
+  const asOf = currentReportDate()
   const plan = planLegacyReport(report, catalog)
   const output: LegacyReportResult = { datasets: {}, warnings: [], generatedAt: new Date().toISOString(), displayIds: {} }
   for (const [name, dataset] of Object.entries(plan.datasets)) if (dataset.unavailable) output.datasets[name] = { unavailable: dataset.unavailable }
@@ -32,8 +34,9 @@ export async function runLegacyReport(report: LegacyReport, catalog: ReportCatal
   const defaultEnrollmentLabel = Object.entries(mappings.Services?.fields || {}).some(([name, value]) => name.toLowerCase() === 'programenrollment' && value === '$enrollmentLabel')
   const ovw = usesOvwFiscalCalendar(report)
   const acjc = report.id === 'acjc-caafa-shelter-annual-report-v25-0'
-  const programPrefix = ovw ? /^DVSTOP/i : acjc ? /^CAAFA Shelter/i : undefined
-  const serviceProgram = defaultEnrollmentLabel && programPrefix ? (label: string) => programPrefix.test(label) : undefined
+  const programPrefix = ovw ? /^DVSTOP/i : acjc ? /^CAAFA Shelter/i : usesDesExhibitEDqCalendar(report) ? /^CAAFA Outreach/i : undefined
+  const serviceProgram = defaultEnrollmentLabel && isAnnualDemographics(report) ? annualServiceProgram
+    : defaultEnrollmentLabel && programPrefix ? (label: string) => programPrefix.test(label) : undefined
   if (usesOvwFiscalCalendar(report)) {
     const start = reportDay(String(parameters.ReportPeriodStart)), end = reportDay(String(parameters.ReportPeriodEnd))
     if (start !== null && end !== null) {
@@ -43,6 +46,7 @@ export async function runLegacyReport(report: LegacyReport, catalog: ReportCatal
     }
   }
   const snapshot = await loadReportSnapshot(plan.required, mappings, signal, progress, dateScopes, {}, serviceProgram, {
+    serviceHistoryFilter: isAnnualDemographics(report) ? (field, enrollments) => redundantAnnualServiceYears(field, enrollments, Number(parameters.fiscal_year), asOf) : undefined,
     restrictEnrollments: ovw || acjc,
     acceptsFunder: ovw ? label => label.toLowerCase() === 'ovw-late life' : undefined,
   })
@@ -51,16 +55,30 @@ export async function runLegacyReport(report: LegacyReport, catalog: ReportCatal
     delete snapshot.unavailable.Ref_Dates
     snapshot.warnings.push('OVW uses a generated October 1–September 30 fiscal calendar (fiscal year named by its ending year). Q1: Oct–Dec; Q2: Jan–Mar; Q3: Apr–Jun; Q4: Jul–Sep. Earlier source service months are included for the original first-service/yearly counting rules. No calendar records are written to Dataverse. Other agency calendars and budget/capacity data remain deferred.')
   }
+  if (usesDesExhibitEDqCalendar(report)) {
+    snapshot.tables.Client_Profile = desExhibitEDqClients(report, snapshot.tables, parameters, asOf)
+    snapshot.tables.Ref_Dates = buildOvwFiscalCalendar(parameters, snapshot.tables.Services || [], { rows: snapshot.tables.ProgramEnrollment || [], asOf })
+    delete snapshot.unavailable.Ref_Dates
+    snapshot.warnings.push('Exhibit E data quality uses the original Apricot report queries and the October 1 State calendar for yearly grouping. Client DQ selects Month Served. Client Exits DQ selects the source view’s end date; the source uses today as the end date for an open shelter enrollment and takes exit and destination flags across the client’s history. For a range that includes today, verify the actual program enrollment before counting a discharge.')
+  }
+  if (isAnnualDemographics(report)) {
+    delete snapshot.unavailable.Ref_Dates
+    if (Object.keys(snapshot.unavailable).every(table => !plan.datasets.agency_demographics_DVSV.tables.includes(table))) {
+      const scope = annualDemographicScope(snapshot.tables, parameters.fiscal_year, asOf)
+      Object.assign(snapshot.tables, scope.tables)
+      output.datasets.filter_fiscal_year = { rows: scope.years.map((fiscal_year, index) => ({ fiscal_year, __reportRowId: index + 1 })), columns: ['fiscal_year'] }
+    }
+  }
   output.recordSources = snapshot.recordSources
   output.displayIds = snapshot.displayIds; output.warnings.push(...snapshot.warnings)
   for (const [name, dataset] of Object.entries(plan.datasets)) {
     const errors = dataset.tables.map((table) => snapshot.unavailable[table]).filter(Boolean)
     if (errors.length) output.datasets[name] = { unavailable: [...new Set(errors)].join(' ') }
   }
-  const evaluator = new NativeReportEvaluator(catalog, compiledPlans.queries as unknown as Record<string, QueryNode>, snapshot.tables, parameters, currentReportDate(), signal, progress)
+  const evaluator = new NativeReportEvaluator(catalog, compiledPlans.queries as unknown as Record<string, QueryNode>, snapshot.tables, parameters, asOf, signal, progress)
   const contexts: ExpressionContext = { rows: [], parameters, scopes: {}, globals: { ExecutionTime: output.generatedAt, ReportName: report.title, ReportServerUrl: '', ReportFolder: 'COMPASS Reports' } }
   for (const dataset of report.datasets) {
-    if (output.datasets[dataset.name]?.unavailable) continue
+    if (output.datasets[dataset.name]) continue
     signal.throwIfAborted(); progress(`Calculating ${dataset.name}…`)
     try {
       const query = (compiledPlans.queries as Record<string, unknown>)[report.id + ':' + dataset.name] as QueryNode | undefined

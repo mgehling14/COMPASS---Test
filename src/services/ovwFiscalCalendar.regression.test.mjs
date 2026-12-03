@@ -167,3 +167,43 @@ test('ACJC age evidence identifies both services tied at the latest date', async
   assert.equal(contributing.length, 2)
   assert.ok(contributing.every(row => row.DateOfService === age.MaxDateOfService))
 })
+
+test('Exhibit E DQ uses authored first-served rows, status aggregation, same-date hours and original exit dates', async () => {
+  const snapshot = fixture()
+  for (const table of Object.keys(snapshot.tables)) snapshot.tables[table] = []
+  function addEnrollment(person, pe, program, from, to, extra = {}) {
+    if (!snapshot.tables.Client_Profile.some(r => r.document_id === person)) snapshot.tables.Client_Profile.push({ document_id: person, last_name: 'Test', first_name: 'Sample' })
+    snapshot.tables.ProgramEnrollment.push({ RecordID: pe, Program: program, ProgramType: 'Residential', ProjectType: 'Emergency Shelter', ClientType: 'Adult', TANFEligible: 'Yes', ServiceStartDate: from, ServiceEndDate: to, ...extra })
+    snapshot.tables.documents.push({ RecordId: pe, ParentId: person })
+  }
+  addEnrollment('carry', 'pe-1', 'CAAFA Shelter', '2024-12-01', '2026-09-07')
+  addEnrollment('new', 'pe-2', 'Faith House', '2026-09-04', null)
+  addEnrollment('new', 'pe-3', 'Faith House', '2024-02-01', '2024-02-02', { EnrollmentStatus: 'Turnaway', ReasonTurnedAway: 'At capacity', SafeLoc: 'Yes' })
+  addEnrollment('outreach', 'pe-4', 'CAAFA Outreach', '2025-01-01', null)
+  for (const [i, day, hours] of [[1, '2026-09-05', 2], [2, '2026-09-05', 1], [3, '2026-09-20', 8]]) {
+    snapshot.tables.Services.push({ RecordID: 'svc-' + i, DateofService: day, ProgramEnrollment: 'CAAFA Outreach | PE-4', InHours: hours })
+    snapshot.tables.Links.push({ LinkFromId: 'svc-' + i, LinkToId: 'pe-4' })
+  }
+  const runtime = loader({ reportDataverse: { loadReportSnapshot: async () => structuredClone(snapshot) } })
+  const execute = async (id, dates = params) => {
+    const report = catalog.reports.find(r => r.id === id)
+    const result = await runtime('runLegacyReport').runLegacyReport(report, catalog, dates, {}, new AbortController().signal, () => {})
+    assert.ok(report.datasets.every(d => Array.isArray(result.datasets[d.name].rows)))
+    const html = renderToStaticMarkup(React.createElement(load('LegacyReportView').default, { report, parameters: dates, result, expandDetails: true }))
+    assert.doesNotMatch(html, /No zero totals|Report expression needs review|unavailable, not a zero/)
+    return result.datasets
+  }
+  const client = 'des-dv-client-dq-exhibit-e-v25-0', exit = 'des-dv-client-exits-dq-exhibit-e-v25-0'
+  const served = await execute(client), servedRows = served.DES_DV_monthly_02_data.rows
+  assert.deepEqual(Array.from(servedRows, r => r.Client_RecordID).sort(), ['new', 'outreach'])
+  assert.equal(servedRows.find(r => r.Client_RecordID === 'new').Turnaway_Status, '1-No Room', 'authored view aggregates status across client history')
+  assert.equal(served.DES_DV_monthly_02_MCBAHours.rows[0].MCBA_Hours_Served, 3, 'only actual hours joined on the first service day')
+  const exited = (await execute(exit)).DES_DV_monthly_02_data.rows
+  assert.deepEqual([...new Set(exited.map(r => r.Client_RecordID))], ['carry'])
+  assert.ok(exited.every(r => r.ServiceEndDate === '2026-09-07'))
+  const october = { ReportPeriodStart: '2026-10-01', ReportPeriodEnd: '2026-10-31' }
+  const octoberExits = (await execute(exit, october)).DES_DV_monthly_02_data.rows
+  assert.ok(octoberExits.some(r => r.Client_RecordID === 'new' && r.ServiceEndDate === '2026-10-20'), 'preserve the source treatment of open shelter enrollment end dates')
+  const octoberServed = (await execute(client, october)).DES_DV_monthly_02_data.rows
+  assert.ok(octoberServed.some(r => r.Client_RecordID === 'new' && r.MonthServed === '2026-10-01'), 'open shelter enrollment carries over without a new service')
+})

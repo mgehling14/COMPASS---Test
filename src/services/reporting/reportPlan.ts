@@ -1,6 +1,8 @@
+import { isAnnualDemographics } from './annualDemographics'
+
 import type { LegacyReport, ReportCatalog, ReportView } from './reportTypes'
 import { isNativeDesDvReport, planNativeDesDvReport } from './nativeDesDvPlan'
-import { usesOvwFiscalCalendar } from './ovwFiscalCalendar'
+import { usesDesExhibitEDqCalendar, usesOvwFiscalCalendar } from './ovwFiscalCalendar'
 export type ReportPlan = { datasets: Record<string, { tables: string[]; unavailable: string }>; required: Record<string, string[]> }
 export function planLegacyReport(report: LegacyReport, catalog: ReportCatalog): ReportPlan {
   if (isNativeDesDvReport(report)) return planNativeDesDvReport(report)
@@ -21,7 +23,8 @@ export function planLegacyReport(report: LegacyReport, catalog: ReportCatalog): 
     addFields(dataset.requirements)
     for (const dependency of dataset.dependencies) visit(dependency, [])
     const references = [...tables].filter((table) => catalog.deferredReferences.includes(table)
-      && !(table === 'Ref_Dates' && usesOvwFiscalCalendar(report)))
+      && !(table === 'Ref_Dates' && isAnnualDemographics(report))
+      && !(table === 'Ref_Dates' && (usesOvwFiscalCalendar(report) || usesDesExhibitEDqCalendar(report))))
     if (references.length) problem = `${references.join(', ')} reference data is deferred. This dataset is unavailable, not a zero count.`
     result.datasets[dataset.name] = { tables: [...tables], unavailable: problem }
     if (!problem) for (const [table, columns] of requirements) result.required[table] = [...new Set([...(result.required[table] || []), ...columns])]

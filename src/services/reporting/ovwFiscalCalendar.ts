@@ -1,9 +1,12 @@
 import type { LegacyReport, ReportRow } from './reportTypes'
 
-// Only OVW's State_* monthly references have a confirmed calendar. Other
-// agency calendars and budget/capacity references remain deferred.
+// OVW and the DES DV Exhibit E DQ source views use the same October-reset State_* calendar.
 export function usesOvwFiscalCalendar(report: Pick<LegacyReport, 'id'>): boolean {
   return ['ovw-monthly-report-exhibit-j-v26-1', 'ovw-dq-report-v26-1'].includes(report.id)
+}
+
+export function usesDesExhibitEDqCalendar(report: Pick<LegacyReport, 'id'>): boolean {
+  return ['des-dv-client-dq-exhibit-e-v25-0', 'des-dv-client-exits-dq-exhibit-e-v25-0'].includes(report.id)
 }
 
 function date(value: unknown): string {
@@ -14,6 +17,35 @@ function date(value: unknown): string {
   return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10) === text ? text : ''
 }
 
+// The original DQ queries rank and aggregate by client across their full
+// history. Narrow the starting profile table to potential result clients only;
+// every earlier enrollment and service for those clients remains in the query.
+export function desExhibitEDqClients(report: LegacyReport, tables: Record<string, ReportRow[]>, parameters: Record<string, unknown>, asOf: string): ReportRow[] {
+  const start = date(parameters.ReportPeriodStart), end = date(parameters.ReportPeriodEnd)
+  const clients = tables.Client_Profile || []
+  if (!start || !end || start > end) return clients
+  const inPeriod = (day: string) => day >= start && day <= end
+  const monthStart = (value: unknown) => date(value).slice(0, 7) + '-01'
+  const enrollmentIds = new Set<unknown>()
+  if (report.id === 'des-dv-client-exits-dq-exhibit-e-v25-0') {
+    for (const row of tables.ProgramEnrollment || []) {
+      if (inPeriod(date(row.ServiceEndDate) || asOf)) enrollmentIds.add(row.RecordID)
+    }
+  } else {
+    // A first served month can only be a source start/service month or
+    // October of a carryover year. Keep all profiles when October is selected.
+    const october = start.slice(0, 4) + '-10-01'
+    if (inPeriod(october) || inPeriod((Number(start.slice(0, 4)) + 1) + '-10-01')) return clients
+    for (const row of tables.ProgramEnrollment || []) {
+      if (inPeriod(monthStart(row.ServiceStartDate))) enrollmentIds.add(row.RecordID)
+    }
+    const serviceIds = new Set((tables.Services || []).filter(row => inPeriod(monthStart(row.DateofService))).map(row => row.RecordID))
+    for (const link of tables.Links || []) if (serviceIds.has(link.LinkFromId)) enrollmentIds.add(link.LinkToId)
+  }
+  const clientIds = new Set((tables.documents || []).filter(row => enrollmentIds.has(row.RecordId)).map(row => row.ParentId))
+  return clients.filter(row => clientIds.has(row.document_id))
+}
+
 export function ovwFiscalPeriod(value: string): { fiscalYear: number; quarter: string } {
   const valid = date(value)
   if (!valid) throw new Error('A valid date is required for the OVW fiscal calendar.')
@@ -21,7 +53,7 @@ export function ovwFiscalPeriod(value: string): { fiscalYear: number; quarter: s
   return { fiscalYear: month >= 10 ? year + 1 : year, quarter: `Q${Math.floor(((month + 2) % 12) / 3) + 1}` }
 }
 
-export function buildOvwFiscalCalendar(parameters: Record<string, unknown>, services: ReportRow[]): ReportRow[] {
+export function buildOvwFiscalCalendar(parameters: Record<string, unknown>, services: ReportRow[], enrollmentHistory?: { rows: ReportRow[]; asOf: string }): ReportRow[] {
   const start = date(parameters.ReportPeriodStart), end = date(parameters.ReportPeriodEnd)
   if (!start || !end || start > end) throw new Error('Choose a valid OVW report start/end date range.')
   const months = new Set<string>()
@@ -36,6 +68,26 @@ export function buildOvwFiscalCalendar(parameters: Record<string, unknown>, serv
   for (const service of services) {
     const value = date(service.DateofService)
     if (value) months.add(value.slice(0, 7))
+  }
+  // Exhibit E joins every qualifying enrollment month, including carryovers.
+  // Cover the continuous source history so earlier rankings and period exits
+  // remain visible even when no service occurred in an intervening month.
+  if (enrollmentHistory) {
+    let earliest = start, latest = end
+    for (const row of enrollmentHistory.rows) {
+      const from = date(row.ServiceStartDate)
+      if (!from) continue
+      if (from < earliest) earliest = from
+      const through = date(row.ServiceEndDate) || enrollmentHistory.asOf
+      if (from > latest) latest = from
+      if (through > latest) latest = through
+    }
+    const cursor = new Date(earliest.slice(0, 7) + '-01T00:00:00Z')
+    const lastMonth = latest.slice(0, 7)
+    while (cursor.toISOString().slice(0, 7) <= lastMonth) {
+      months.add(cursor.toISOString().slice(0, 7))
+      cursor.setUTCMonth(cursor.getUTCMonth() + 1)
+    }
   }
   return [...months].sort().map((month) => {
     const start = `${month}-01`, [year, number] = month.split('-').map(Number)

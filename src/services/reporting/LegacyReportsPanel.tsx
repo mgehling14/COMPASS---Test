@@ -3,7 +3,8 @@ import catalogData from './legacyReportCatalog.json'
 import { DEFAULT_REPORT_MAPPINGS, legacyLabel, type ReportMappings } from './reportMappings'
 import { readReportSchema, type ReportSchema } from './reportDataverse'
 import { planLegacyReport } from './reportPlan'
-import { usesOvwFiscalCalendar } from './ovwFiscalCalendar'
+import { isAnnualDemographics } from './annualDemographics'
+import { usesDesExhibitEDqCalendar, usesOvwFiscalCalendar } from './ovwFiscalCalendar'
 import { runLegacyReport } from './runLegacyReport'
 import LegacyReportView from './LegacyReportView'
 import SaspMuskieReportView from './SaspMuskieReportView'
@@ -89,7 +90,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
   const ovwCalendar = usesOvwFiscalCalendar(report)
   const choices = [...quarterlyReports, ...otherReports].sort((a, b) => a.title.localeCompare(b.title))
   const currentFiscalYear = new Date().getFullYear() + 1
-  const fiscalYears = Array.from(new Set([Number(parameters.Fiscal_Year), ...Array.from({ length: 13 }, (_, index) => currentFiscalYear + 1 - index)])).filter(Number.isInteger).sort((a, b) => b - a)
+  const fiscalYears = Array.from(new Set([Number(parameters.Fiscal_Year), Number(parameters.fiscal_year), ...(result?.datasets.filter_fiscal_year?.rows || []).map(row => Number(row.fiscal_year)), ...Array.from({ length: 13 }, (_, index) => currentFiscalYear + 1 - index)])).filter(Number.isInteger).sort((a, b) => b - a)
   const selectedPrograms: string[] = Array.isArray(parameters.Program_Name) ? parameters.Program_Name : []
   function choosePrograms(programs: string[]) { setParameters(current => ({ ...current, Program_Name: programs })); clear() }
   const selectionDisabled = busy || schemaBusy
@@ -195,7 +196,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
             ) : (
               <label key={field.name}>
                 {field.prompt || field.name}
-                {field.name === 'Fiscal_Year' ? (
+                {field.name.toLowerCase() === 'fiscal_year' ? (
                   <select value={String(parameters[field.name] ?? '')} onChange={event => { setParameters(current => ({ ...current, [field.name]: Number(event.target.value) })); clear() }}>
                     {fiscalYears.map(year => <option key={year} value={year}>FY{year}</option>)}
                   </select>
@@ -309,6 +310,10 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
                 <p className="hint">Native DES DV uses the existing Dataverse connection.</p>
                 <p className="legacy-report-unavailable">Agency fiscal and quarter labels remain blank. Sections that depend on deferred reference tables are unavailable.</p>
               </>
+            ) : isAnnualDemographics(report) ? (
+              <p className="hint">The agency fiscal year runs July 1 through June 30 and is named for its ending year. The report groups demographics by client, program and fiscal year. A client can appear in more than one program.</p>
+            ) : usesDesExhibitEDqCalendar(report) ? (
+              <p className="hint">Exhibit E uses the October–September DES reporting year. Client DQ selects by month served. Client Exits DQ selects by the service end date returned by the original DES calculation. When the selected period includes today, an open shelter enrollment can appear because that calculation uses today for a missing end date.</p>
             ) : ovwCalendar ? (
               <p className="hint">The OVW reporting year runs October 1–September 30 and takes the year of its end date. Q1 is October–December, Q2 is January–March, Q3 is April–June, and Q4 is July–September. The app generates monthly date references, including earlier service months needed for yearly counting. Budget and capacity figures require source data.</p>
             ) : (

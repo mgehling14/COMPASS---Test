@@ -341,6 +341,10 @@ test('fiscal year is a dropdown and changing it updates the quarterly period', (
   assert.match(html, /10\/01\/2025/)
   assert.match(html, /12\/31\/2025/)
   assert.doesNotMatch(html, /reporting-sidebar|type="number"/)
+  initial.props.children[0].props.children.props.children[1].props.onChange({ target: { value: 'annual-agency-demographics-dv-and-sv-v26-0' } })
+  const annual = renderToStaticMarkup(hooks.render(Panel, props))
+  assert.match(annual, /value="2026" selected="">FY2026/)
+  assert.match(annual, /July 1 through June 30/)
 })
 
 

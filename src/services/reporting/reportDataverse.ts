@@ -139,7 +139,7 @@ function mappedValue(row: ReportRow, field: string, schema: ReportSchema, labels
   if (attribute.AttributeType === 'DateTime') { const value = String(raw).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0001')) throw new Error(`Invalid source date in ${field}.`); return preserveTime ? String(raw) : value }
   return typeof raw === 'string' ? legacyLabel(raw) : raw
 }
-export async function loadReportSnapshot(required: Record<string, string[]>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string, percent?: number) => void, dateScopes: Record<string, ReportDateScope> = {}, optionalFields: Record<string, string[]> = {}, acceptsServiceProgram?: (program: string) => boolean, scopeFilters?: { restrictEnrollments?: boolean; acceptsFunder?: (label: string) => boolean }): Promise<ReportSnapshot> {
+export async function loadReportSnapshot(required: Record<string, string[]>, mappings: ReportMappings, signal: AbortSignal, progress: (message: string, percent?: number) => void, dateScopes: Record<string, ReportDateScope> = {}, optionalFields: Record<string, string[]> = {}, acceptsServiceProgram?: (program: string) => boolean, scopeFilters?: { serviceHistoryFilter?: (verifiedDateField: string, eligibleEnrollments: ReportRow[]) => string; restrictEnrollments?: boolean; acceptsFunder?: (label: string) => boolean }): Promise<ReportSnapshot> {
   const result: ReportSnapshot = { tables: {}, unavailable: {}, displayIds: {}, warnings: [] }, rawTables: Record<string, { rows: ReportRow[]; schema: ReportSchema; clientLookup?: string }> = {}
   // These are relationship adapters, not actual legacy Dataverse tables.
   const names = Object.keys(required).filter((name) => !['documents', 'Links', 'HouseholdLinks', 'Ref_Dates', 'Ref_ShelterCapacity'].includes(name))
@@ -249,6 +249,15 @@ export async function loadReportSnapshot(required: Record<string, string[]>, map
       if (mapping.enrollmentLookup) selects.push(`_${mapping.enrollmentLookup}_value`)
       if (mapping.householdLookup) selects.push(`_${mapping.householdLookup}_value`)
       const filters = [activeFilter, exclusionFilter].filter(Boolean)
+      if (name === 'Services' && scopeFilters?.serviceHistoryFilter) {
+        const field = mappingField(mapping, 'DateofService')
+        if (IDENTIFIER.test(field) && schema.Attributes.some(a => a.LogicalName === field && a.AttributeType === 'DateTime')) {
+          await pendingTables.get('ProgramEnrollment')
+          signal.throwIfAborted()
+          const skip = scopeFilters.serviceHistoryFilter(field, result.tables.ProgramEnrollment || [])
+          if (skip) filters.push(skip)
+        }
+      }
       const scope = dateScopes[name]
       if (scope) {
         const start = mappingField(mapping, scope.startField), end = scope.endField ? mappingField(mapping, scope.endField) : ''
