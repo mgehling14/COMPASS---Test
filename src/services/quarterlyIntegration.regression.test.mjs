@@ -320,7 +320,9 @@ test('monthly data quality checks inherit the completed report dates and return 
   const detail = render()
   assert.match(renderToStaticMarkup(detail), /<fieldset disabled="" class="reporting-parameters"/)
   assert.ok(button(detail, 'Print report'))
+  assert.match(renderToStaticMarkup(detail), /<input type="checkbox" checked=""\/> Expand all collapsible report details/)
   button(detail, 'Back to ' + report.title).props.onClick()
+  assert.match(renderToStaticMarkup(render()), /<input type="checkbox"\/> Expand all collapsible report details/)
   assert.ok(button(render(), check.title))
   assert.deepEqual(calls, [[report.id, '2026-11-01', '2026-11-30'], [check.id, '2026-11-01', '2026-11-30']])
   choose('ovw-monthly-report-exhibit-j-v26-1')
@@ -497,6 +499,9 @@ test('column labels use Title Case and preserve reporting acronyms', () => {
   assert.equal(labels.reportColumnLabel('ExitStatus'), 'Exit Status')
   assert.equal(labels.reportColumnLabel('client DOB'), 'Client DOB')
   assert.equal(labels.reportColumnLabel('TANF eligibility'), 'TANF Eligibility')
+  assert.equal(labels.reportColumnLabel('Reach Center'), 'REACH Center')
+  assert.equal(labels.reportColumnLabel('Dvheart'), 'DVHEART')
+  assert.equal(labels.reportColumnLabel('fpl'), 'FPL')
 })
 
 test('rerunning keeps the completed report visible and cancel restores that completed result', async () => {

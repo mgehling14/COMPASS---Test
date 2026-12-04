@@ -174,7 +174,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
     if (!canView || selectionDisabled || !result || companion || !companionIds[selected]?.includes(check.id)) return
     closePrintPreview()
     setCompanion({ id: check.id, parentResult: result, parentProgress: progress, parentExpanded: expandDetails })
-    setExpandDetails(false)
+    setExpandDetails(true)
     setResult(null)
     void run(prepareNativeDesDvReport(check))
   }

@@ -24,7 +24,7 @@ function ItemText({ item, context, result }: { item: TextItem; context: Expressi
   const actions = useContext(InspectRows)
   const headerText = useContext(HeaderText)
   const { displayIds } = result
-  if (item.hidden && evaluateRdl(item.hidden.startsWith('=') ? item.hidden : item.hidden === 'true' ? '=True' : '=False', context)) return null
+  if (!(item.toggle && context.globals?.ExpandDetails) && item.hidden && evaluateRdl(item.hidden.startsWith('=') ? item.hidden : item.hidden === 'true' ? '=True' : '=False', context)) return null
   return <div style={style(item.style, context)}>{item.paragraphs.map((paragraph, index) => <div key={index}>{paragraph.map((run, position) => {
     const value = evaluateRdl(run.value, context), displayed = typeof value === 'string' && displayIds[value] ? displayIds[value] : reportDateDisplay(formatReportValue(value, run.style.Format || item.style.Format))
     const field = /^=Fields!(\w+)\.Value$/i.exec(run.value)?.[1] ?? ''

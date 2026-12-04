@@ -145,7 +145,7 @@ def contents(node):
             paragraphs = []
             for paragraph in item.findall('./Paragraphs/Paragraph'):
                 paragraphs.append([{'value': text(run, 'Value'), 'style': style(run)} for run in paragraph.findall('./TextRuns/TextRun')])
-            result.append({'kind': 'text', 'name': item.get('Name', ''), 'paragraphs': paragraphs, 'style': style(item), 'top': text(item, 'Top'), 'hidden': text(child(item, 'Visibility'), 'Hidden')})
+            result.append({'kind': 'text', 'name': item.get('Name', ''), 'paragraphs': paragraphs, 'style': style(item), 'top': text(item, 'Top'), 'hidden': text(child(item, 'Visibility'), 'Hidden'), 'toggle': text(child(item, 'Visibility'), 'ToggleItem')})
         elif item.tag == 'Rectangle':
             result.extend(contents(child(item, 'ReportItems')))
         elif item.tag == 'Tablix':
