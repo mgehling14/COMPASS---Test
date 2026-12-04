@@ -187,8 +187,8 @@ test('each visible section has both downloads; unavailability disables them with
   const f = fixture(), pe = f.enrollment(f.client()); f.service(pe)
   const result = await f.run(), View = load('SaspMuskieReportView').default
   const html = renderToStaticMarkup(React.createElement(View, { result, parameters: { ReportPeriodStart: '2026-01-01', ReportPeriodEnd: '2026-03-31' } }))
-  assert.equal((html.match(/Download section CSV/g) || []).length, plan.SASP_MUSKIE_SECTIONS.length * 2)
-  assert.equal((html.match(/Download section Word/g) || []).length, plan.SASP_MUSKIE_SECTIONS.length * 2)
+  assert.equal((html.match(/aria-label="Download (?:Monthly|Annual) [^"]+ CSV"/g) || []).length, plan.SASP_MUSKIE_SECTIONS.length * 2)
+  assert.equal((html.match(/aria-label="Download (?:Monthly|Annual) [^"]+ Word"/g) || []).length, plan.SASP_MUSKIE_SECTIONS.length * 2)
   assert.match(html, /SASP MUSKIE Report/); assert.match(html, /Monthly/); assert.match(html, /Annual/)
   for (const section of plan.SASP_MUSKIE_SECTIONS) result.datasets[section.name] = { unavailable: 'Schema is unavailable' }
   const blocked = renderToStaticMarkup(React.createElement(View, { result, parameters: {} }))
@@ -199,7 +199,7 @@ test('Monthly contains all visible sections before Annual, without another selec
   const f = fixture(), pe = f.enrollment(f.client()); f.service(pe)
   const result = await f.run(), before = JSON.stringify(result), View = load('SaspMuskieReportView').default
   const html = renderToStaticMarkup(React.createElement(View, { result, parameters: { ReportPeriodStart: '2026-01-01', ReportPeriodEnd: '2026-03-31' } }))
-  const blocks = html.split('<section class="sasp-muskie-frequency"')
+  const blocks = html.split('<section class="sasp-muskie-frequency report-panel-grid"')
   assert.equal(blocks.length, 3)
   assert.match(blocks[1], /id="sasp-monthly-heading">Monthly<\/h4>/)
   assert.match(blocks[2], /id="sasp-annual-heading">Annual<\/h4>/)
@@ -527,7 +527,7 @@ test('a Reporting user can choose the single SASP entry, run all three sections,
   assert.equal(dates.length, 2)
   dates[0].props.onChange({ target: { value: '2026-01-01' } }); dates[1].props.onChange({ target: { value: '2026-03-31' } })
   tree = render()
-  descendants(tree, 'button').find((button) => button.props.children === 'Run report').props.onClick()
+  descendants(tree, 'button').find((button) => button.props['aria-label'] === 'Run report').props.onClick()
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0].ReportPeriodStart, '2026-01-01')

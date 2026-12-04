@@ -1,9 +1,10 @@
+import ReportActionIcon from './ReportActionIcon'
 import { reportCountingUnit } from './reportCountingUnit'
 import { reportFilename } from './downloadReportRows'
 import { reportColumnLabel } from './reportColumnLabels'
 import { metricEvidence, sectionEvidence } from './quarterlyEvidence'
 import { QuarterlyEvidenceTable } from './QuarterlyEvidenceTable'
-import { reportDateDisplay } from './reportDateDisplay'
+import { reportDateDisplay, reportTimestampDisplay } from './reportDateDisplay'
 import { useEffect, useRef, useState } from 'react'
 import { reportCsv } from '../desDvReport'
 import { quarterlySummaryRows } from './quarterlyReport'
@@ -30,6 +31,15 @@ function qualityGroup(family: string, id: string) {
   if (id === 'calls' && family === 'des-sv') return 'Helpline call DQ'
   if (id === 'beds') return 'Bednight DQ'
   return 'Other contributing records'
+}
+function qualityDescription(group: string, id: string): string {
+  if (id === 'beds') return 'Bed stays supporting the bednight totals.'
+  if (id === 'calls') return 'Call records included in this report.'
+  if (id === 'events') return 'Events, attendance and materials included in this report.'
+  if (id === 'turnaways') return 'Requests that could not be served during this period.'
+  if (/services/i.test(group)) return 'Service records and recipients supporting this measure.'
+  if (/client|demographics/i.test(group)) return 'Client records supporting this measure.'
+  return 'Records supporting this measure.'
 }
 const shortLabels: Record<string, string> = { 'Clients counted on fiscal-year served ledger': 'Clients served · fiscal ledger', 'Completed bednights': 'Bednights', 'VOCA-funded service records': 'VOCA service records', 'Classified direct-service records': 'Classified direct services' }
 function downloadQuarterlyCsv(rows: ReportRow[], filename: string) {
@@ -76,9 +86,9 @@ export default function QuarterlyReportView({ result, onOpenRecord, onPrint }: {
     return <div className={card ? 'quarterly-metric' : 'quarterly-measure'} key={metric.label}><span title={metric.label}>{shortLabels[metric.label] || metric.label}</span><strong>{metric.value === null ? '—' : download && !download.unavailable ? <button type="button" className="quarterly-value-link" aria-label={`View records for ${metric.label}, ${number.format(metric.value)}`} onClick={() => openDetail(metricEvidence(report, metric))}>{number.format(metric.value)}</button> : number.format(metric.value)}</strong><p className="hint">{metric.detail}</p></div>
   }
   return <section className="legacy-report-output quarterly-output" aria-label={titles[report.family]}>
-    <header className="quarterly-result-head"><div><h3>{titles[report.family]} · FY{report.period.fiscalYear} Q{report.period.quarter}</h3><p className="hint">{reportDateDisplay(report.period.start)} – {reportDateDisplay(report.period.end)} · {report.program}</p><p className="quarterly-generated">Generated {new Date(result.generatedAt).toLocaleString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })} · {report.period.calendar}</p></div><div className="legacy-report-actions"><button type="button" className="secondary" onClick={onPrint}>Print report</button><button type="button" className="secondary" onClick={() => downloadQuarterlyCsv(quarterlySummaryRows(result), `${prefix}-report.csv`)}>Export report CSV</button></div></header>
+    <header className="quarterly-result-head"><div><h3>{titles[report.family]} · FY{report.period.fiscalYear} Q{report.period.quarter}</h3><p className="hint">{reportDateDisplay(report.period.start)} – {reportDateDisplay(report.period.end)} · {report.program}</p><p className="quarterly-generated">Generated {reportTimestampDisplay(result.generatedAt)} · {report.period.calendar}</p></div><div className="legacy-report-actions"><button type="button" className="report-action report-action-outline" aria-label="Print report" onClick={onPrint}><ReportActionIcon name="print" /><span>Print / PDF</span></button><button type="button" className="report-action report-action-link" aria-label="Export report CSV" onClick={() => downloadQuarterlyCsv(quarterlySummaryRows(result), `${prefix}-report.csv`)}><ReportActionIcon name="file" /><span>Export CSV</span></button></div></header>
     <div className="quarterly-tabs" role="tablist" aria-label="Quarterly report sections">{activeTabs.map((item, index) => <button key={item.id} id={`quarterly-tab-${item.id}`} type="button" role="tab" aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1} aria-controls="quarterly-panels" onClick={() => setTab(item.id)} onKeyDown={event => { const next = event.key === 'ArrowRight' ? (index + 1) % activeTabs.length : event.key === 'ArrowLeft' ? (index + activeTabs.length - 1) % activeTabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? activeTabs.length - 1 : -1; if (next >= 0) { event.preventDefault(); setTab(activeTabs[next].id); event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus() } }}>{item.title}</button>)}</div>
-    {!!reviewWarnings.length && <details className="quarterly-review-actions"><summary>Records to review ({reviewWarnings.length})</summary><ul>{reviewWarnings.map((message, index) => <li key={index}>{message}</li>)}</ul>{report.family !== 'program-metrics' && <button type="button" className="secondary" onClick={() => setTab('downloads')}>Open data quality checks</button>}</details>}
+    {!!reviewWarnings.length && <details className="quarterly-review-actions"><summary>Records to review ({reviewWarnings.length})</summary><ul>{reviewWarnings.map((message, index) => <li key={index}>{message}</li>)}</ul>{report.family !== 'program-metrics' && <button type="button" className="report-action report-action-link" onClick={() => setTab('downloads')}><span>Data quality checks</span><ReportActionIcon name="next" /></button>}</details>}
     <div id="quarterly-panels" role="tabpanel" aria-labelledby={`quarterly-tab-${tab}`}>
       {<div className={tab === 'summary' ? 'quarterly-summary' : 'quarterly-summary quarterly-hidden'}><div className="quarterly-metrics">{primary.map(metric => metricRow(metric, true))}</div><div className="quarterly-summary-grid"><div>{summary ? <Section section={summary} ids={result.displayIds} openCell={openCell} /> : null}</div><div>{hourRows.length ? <section className="quarterly-sheet quarterly-hour-summary"><header><h4>Service hours</h4><p className="hint">Leading current categories · Recorded hours</p></header><div className="quarterly-bars">{hourRows.map(row => <div key={row.label}><div className="quarterly-bar-label"><span>{row.label}</span><strong>{row.hours === null || !serviceSection ? '—' : <button type="button" className="quarterly-value-link" onClick={() => openCell(serviceSection, row.source, 'Hours')}>{number.format(row.hours)} h</button>}</strong></div><div className="quarterly-bar-track"><div style={{ width: `${(row.hours ?? 0) / maxHours * 100}%` }} /></div></div>)}</div><button type="button" className="quarterly-link quarterly-all-services" onClick={() => setTab('services')}>View all services</button></section> : null}{additional.length ? <section className="quarterly-sheet quarterly-additional"><header><h4>Additional measures</h4></header>{additional.map(metric => metricRow(metric))}</section> : null}</div></div></div>}
       {report.sections.map(section => <div key={section.id} className={section.tab === tab ? '' : 'quarterly-hidden'}><Section section={section} ids={result.displayIds} openCell={openCell} /></div>)}
@@ -87,10 +97,10 @@ export default function QuarterlyReportView({ result, onOpenRecord, onPrint }: {
         {[...checks].map(([group, downloads]) => <section key={group}>
           <h4>{group}</h4>
           {downloads.map(download => <div className="quarterly-download" key={download.id}>
-            <div><strong>{download.title}</strong><p className="hint">{download.unavailable || download.description}</p></div>
+            <div><strong>{download.title}</strong><p className="hint">{download.unavailable || qualityDescription(group, download.id)}</p></div>
             <div className="legacy-report-actions">
-              <button type="button" className="secondary" disabled={!!download.unavailable} onClick={() => openDetail(download)}>View rows</button>
-              <button type="button" className="secondary" disabled={!!download.unavailable} onClick={() => downloadQuarterlyCsv(download.rows, `${prefix}-${download.id}.csv`)}>Download CSV</button>
+              <button type="button" className="report-action report-action-outline" disabled={!!download.unavailable} onClick={() => openDetail(download)}><span>View rows</span><ReportActionIcon name="next" /></button>
+              <button type="button" className="report-action report-action-link" aria-label="Download CSV" disabled={!!download.unavailable} onClick={() => downloadQuarterlyCsv(download.rows, `${prefix}-${download.id}.csv`)}><ReportActionIcon name="download" /><span>CSV</span></button>
             </div>
           </div>)}
         </section>)}
@@ -99,6 +109,6 @@ export default function QuarterlyReportView({ result, onOpenRecord, onPrint }: {
     <p className="quarterly-review-note">Review before submission. Unavailable values remain —. Running a report never changes source records.</p>
     <details className="quarterly-rules"><summary>Counting rules & review notes</summary><ul>{report.rules.map((rule, index) => <li key={index}>{rule}</li>)}</ul></details>
     {availabilityWarnings.length ? <details className="quarterly-warnings"><summary>Data availability & calculation warnings ({availabilityWarnings.length})</summary><ul>{availabilityWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></details> : null}
-    <dialog ref={dialog} className="quarterly-dialog" onClose={() => setDetail(null)} aria-labelledby="quarterly-detail-title"><div className="quarterly-dialog-head"><div><h3 id="quarterly-detail-title">{detail?.title}</h3></div><button type="button" className="secondary" onClick={() => setDetail(null)} aria-label="Close contributing rows">Close</button></div>{detail ? <><details className="report-counting-basis"><summary>Counting basis</summary><p className="hint">{detail.description}</p><p className="hint">{reportCountingUnit(detail.title)}</p></details><QuarterlyEvidenceTable detail={detail} result={result} onOpenRecord={onOpenRecord} /></> : null}</dialog>
+    <dialog ref={dialog} className="quarterly-dialog" onClose={() => setDetail(null)} aria-labelledby="quarterly-detail-title"><div className="quarterly-dialog-head"><div><h3 id="quarterly-detail-title">{detail?.title}</h3></div><button type="button" className="report-close" onClick={() => setDetail(null)} aria-label="Close contributing rows" title="Close details"><ReportActionIcon name="close" /></button></div>{detail ? <><details className="report-counting-basis"><summary>Counting basis</summary><p className="hint">{detail.description}</p><p className="hint">{reportCountingUnit(detail.title)}</p></details><QuarterlyEvidenceTable detail={detail} result={result} onOpenRecord={onOpenRecord} /></> : null}</dialog>
   </section>
 }

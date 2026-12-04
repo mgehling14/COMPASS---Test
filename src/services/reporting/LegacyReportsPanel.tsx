@@ -1,3 +1,4 @@
+import ReportActionIcon from './ReportActionIcon'
 import { downloadReportRows, reportFilename } from './downloadReportRows'
 import { reportDatasetLabel } from './reportLabels'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -146,24 +147,6 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
 
     clear()
   }
-  function previousPeriod() {
-    if (quarterly) {
-      const quarter = Number(String(parameters.Quarter).replace('Q', ''))
-      setParameters(current => ({ ...current, Quarter: 'Q' + (quarter === 1 ? 4 : quarter - 1), Fiscal_Year: Number(current.Fiscal_Year) - Number(quarter === 1) }))
-    } else if (report.parameters.some(field => field.type === 'Month')) {
-      const date = new Date(String(parameters.ReportMonth) + '-01T12:00:00')
-      date.setMonth(date.getMonth() - 1)
-      setParameters(current => ({ ...current, ReportMonth: date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') }))
-    } else if (report.parameters.some(field => field.name === 'fiscal_year')) {
-      setParameters(current => ({ ...current, fiscal_year: Number(current.fiscal_year) - 1 }))
-    } else {
-      const start = new Date(String(parameters.ReportPeriodStart) + 'T12:00:00')
-      const first = new Date(start.getFullYear(), start.getMonth() - 1, 1), last = new Date(start.getFullYear(), start.getMonth(), 0)
-      const day = (date: Date) => date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0')
-      setParameters(current => ({ ...current, ReportPeriodStart: day(first), ReportPeriodEnd: day(last) }))
-    }
-    clear()
-  }
   function changeField(field: string, value: string) { if (!canManage) return; setMappings((current) => ({ ...current, [mappingTable]: { ...current[mappingTable], fields: { ...current[mappingTable].fields, [field]: value } } })); clear() }
   async function inspectSchema() {
     if (!canView || !canManage || schemaBusy || busy) return
@@ -232,7 +215,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
       </nav>
 
       {selected ? <div className="reporting-content">
-        {companion && <button type="button" className="secondary reporting-back" disabled={selectionDisabled} onClick={backToReport}>{`Back to ${catalog.reports.find(entry => entry.id === selected)?.title}`}</button>}
+        {companion && <nav className="report-breadcrumb" aria-label="Report path"><button type="button" className="report-action-link reporting-back" aria-label={`Back to ${catalog.reports.find(entry => entry.id === selected)?.title}`} disabled={selectionDisabled} onClick={backToReport}><ReportActionIcon name="back" /><span>{shortReportTitle(catalog.reports.find(entry => entry.id === selected)?.title || 'Report')}</span></button><span aria-hidden="true">/</span><span>Data quality</span></nav>}
         <header className="reporting-heading">
           <h2>{family?.title ?? shortReportTitle(report.title)}</h2>
           {/\(v[\d.]+\)/.test(report.title) && <p className="reporting-version">Version {report.title.match(/\(v([\d.]+)\)/)?.[1]}</p>}
@@ -300,11 +283,10 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
           ) : null}
 
           <div className="reporting-actions">
-            <button type="button" className="primary" disabled={selectionDisabled || (quarterly === 'program-metrics' && !selectedPrograms.length)} onClick={() => void run()}>
-              Run report
+            <button type="button" className="primary report-action" aria-label="Run report" disabled={selectionDisabled || (quarterly === 'program-metrics' && !selectedPrograms.length)} onClick={() => void run()}>
+              <ReportActionIcon name="run" /><span>Run report</span>
             </button>
-            <button type="button" className="secondary" disabled={selectionDisabled || !!companion || !!periodError || !!Object.keys(fieldErrors).length} onClick={previousPeriod}>{quarterly ? 'Previous quarter' : report.parameters.some(field => field.name === 'fiscal_year') ? 'Previous fiscal year' : 'Previous month'}</button>
-            {busy ? <button type="button" className="secondary" onClick={() => request.current?.abort()}>Cancel</button> : null}
+            {busy ? <button type="button" className="report-action report-action-link" onClick={() => request.current?.abort()}>Cancel</button> : null}
 
           </div>
         </div>
@@ -316,18 +298,18 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
         {error ? <p className="error" role="alert">{error}</p> : null}
 
         {result && !quarterly && <div className="reporting-result-actions legacy-report-actions">
-          <button type="button" className="secondary" disabled={busy} onClick={previewReport}>Print report</button>
-          <button type="button" className="secondary" disabled={busy} onClick={() => {
+          <button type="button" className="report-action report-action-outline" aria-label="Print report" disabled={busy} onClick={previewReport}><ReportActionIcon name="print" /><span>Print / PDF</span></button>
+          <button type="button" className="report-action report-action-link" aria-label="Export report CSV" disabled={busy} onClick={() => {
             const rows = Object.entries(result.datasets).flatMap(([name, dataset]) => (dataset.rows || []).map(row => ({ Section: reportDatasetLabel(name), ...row })))
             downloadReportRows(rows, reportFilename(shortReportTitle(report.title), exportPeriod, 'Report'), result.displayIds)
-          }}>Export report CSV</button>
+          }}><ReportActionIcon name="file" /><span>Export CSV</span></button>
         </div>}
         {result && busy && <p className="hint">Showing the previous completed result while this report updates.</p>}
         {result && !companion && companionIds[selected] && (
           <section className="reporting-companions" aria-label="Data quality checks">
             <h3>Data quality checks</h3>
             <div className="legacy-report-actions">{catalog.reports.filter(entry => companionIds[selected].includes(entry.id)).map(check => (
-              <button type="button" className="secondary" key={check.id} onClick={() => openCompanion(check)}>{check.title}</button>
+              <button type="button" className="report-action report-action-outline" key={check.id} aria-label={check.title} onClick={() => openCompanion(check)}><span>{shortReportTitle(check.title)}</span><ReportActionIcon name="next" /></button>
             ))}</div>
           </section>
         )}
@@ -348,7 +330,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
                   {dataset.unavailable ? <span>{dataset.unavailable}</span> : (
                     <>
                       <span>{dataset.rows?.length.toLocaleString()} row(s)</span>{' '}
-                      <button type="button" className="secondary" onClick={() => {
+                      <button type="button" className="report-action report-action-link" onClick={() => {
                         const rows = dataset.rows || []
                         const fields = [...new Set(rows.flatMap(Object.keys))].filter(field => field !== '__reportRowId')
                         const csv = reportCsv([fields, ...rows.map(row => fields.map(field => {
@@ -437,7 +419,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
                   <p className="hint">People Served always shows TANF Adult, TANF Child, non-TANF Adult, and non-TANF Child, including zero counts.</p>
                   <p className="hint">MCBA hours include in-period DV Outreach services for clients first served by DV Outreach under DES program precedence. Missing or invalid minutes are flagged.</p>
                 </fieldset>
-                <button type="button" className="secondary" disabled={selectionDisabled} onClick={() => download(JSON.stringify({ version: 1, report: report.id, nativeOptions, mappings }, null, 2), 'des-dv-native-report-setup.json', 'application/json')}>
+                <button type="button" className="report-action report-action-link" disabled={selectionDisabled} onClick={() => download(JSON.stringify({ version: 1, report: report.id, nativeOptions, mappings }, null, 2), 'des-dv-native-report-setup.json', 'application/json')}>
                   Download Native Report Setup
                 </button>
               </details>
@@ -470,7 +452,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
                     }} />
                   </label>
                 ))}
-                <button type="button" className="secondary" onClick={() => void inspectSchema()}>{schemaBusy ? 'Reading metadata…' : 'Read Current Columns'}</button>
+                <button type="button" className="report-action report-action-link" onClick={() => void inspectSchema()}>{schemaBusy ? 'Reading metadata…' : 'Read Current Columns'}</button>
                 {Object.entries(mappings[mappingTable].fields).map(([legacy, field]) => (
                   <label key={legacy}>{legacy}<input list="legacy-report-columns" value={field} onChange={event => changeField(legacy, event.target.value)} /></label>
                 ))}
@@ -478,7 +460,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
                   {schema?.Attributes.map(attribute => <option key={attribute.LogicalName} value={attribute.LogicalName}>{attribute.AttributeType}</option>)}
                 </datalist>
               </fieldset>
-              <button type="button" className="secondary" disabled={selectionDisabled} onClick={() => download(JSON.stringify({ version: 1, mappings }, null, 2), 'compass-report-mappings.json', 'application/json')}>
+              <button type="button" className="report-action report-action-link" disabled={selectionDisabled} onClick={() => download(JSON.stringify({ version: 1, mappings }, null, 2), 'compass-report-mappings.json', 'application/json')}>
                 Download Mapping Configuration
               </button>
             </details>
@@ -498,7 +480,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
       </div> : <div className="reporting-content"><header className="reporting-heading"><h2>Reporting</h2><p>Select a report above to choose its parameters and run it.</p></header></div>}
       {printPreview && (printPreview.View
         ? <printPreview.View blob={printPreview.blob} error={printPreview.error} filename={printPreview.filename} onClose={closePrintPreview} />
-        : <div role="status">{printPreview.error || 'Preparing print preview…'} <button type="button" className="secondary" onClick={closePrintPreview}>Close</button></div>)}
+        : <div role="status">{printPreview.error || 'Preparing print preview…'} <button type="button" className="report-close" aria-label="Close" title="Close preview" onClick={closePrintPreview}><ReportActionIcon name="close" /></button></div>)}
       {recordTarget && <ReportRecordDialog key={recordTarget.source + recordTarget.id} access={recordAccess?.(recordTarget.source)} id={recordTarget.id} close={() => setRecordTarget(null)} />}
     </article>
   )

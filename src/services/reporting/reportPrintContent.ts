@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import LegacyReportView from './LegacyReportView'
 import { reportColumnLabel } from './reportColumnLabels'
-import { reportDateDisplay } from './reportDateDisplay'
+import { reportDateDisplay, reportTimestampDisplay } from './reportDateDisplay'
 import type { LegacyReport, LegacyReportResult } from './reportTypes'
 import type { QuarterlyReportResult } from './quarterlyTypes'
 
@@ -18,11 +18,11 @@ function quarterlySections(result: QuarterlyReportResult): ReportPdfSection[] {
   const { metrics, sections, rules } = result.quarterly
   const output: ReportPdfSection[] = [{
     title: 'Summary', headers: ['Measure', 'Value', 'Counting basis'],
-    rows: metrics.map(metric => [metric.label, metric.value == null ? '—' : number.format(metric.value), metric.detail]),
+    rows: metrics.map(metric => [reportDateDisplay(metric.label), metric.value == null ? '—' : number.format(metric.value), reportDateDisplay(metric.detail)]),
   }]
   for (const section of sections) {
-    const block: ReportPdfSection = { title: section.title, paragraphs: section.description ? [section.description] : [] }
-    if (section.unavailable) block.paragraphs!.push('Unavailable: ' + section.unavailable)
+    const block: ReportPdfSection = { title: reportDateDisplay(section.title), paragraphs: section.description ? [reportDateDisplay(section.description)] : [] }
+    if (section.unavailable) block.paragraphs!.push('Unavailable: ' + reportDateDisplay(section.unavailable))
     else if (!section.rows.length) block.paragraphs!.push('No eligible records in this period.')
     else {
       block.headers = section.columns.map(c => reportColumnLabel(c.label))
@@ -77,7 +77,7 @@ function renderedSections(output: HTMLElement, title: string): ReportPdfSection[
     current.paragraphs.push(value)
   }
   function visit(el: Element) {
-    if (el.matches('dialog, [hidden], [aria-hidden="true"], .legacy-report-actions, .report-table-tools, .report-column-resize, [role="alert"].error')) return
+    if (el.matches('dialog, [hidden], [aria-hidden="true"], .legacy-report-actions, .report-table-tools, .report-column-resize, .report-generated, .quarterly-generated, [role="alert"].error')) return
     if (/^H[1-6]$/.test(el.tagName)) {
       const heading = text(el)
       if (heading && heading !== title) finish(heading)
@@ -85,8 +85,12 @@ function renderedSections(output: HTMLElement, title: string): ReportPdfSection[
       const table = el as HTMLTableElement
       const caption = table.caption && !table.caption.classList.contains('legacy-report-section-name') ? text(table.caption) : table.getAttribute('aria-label')
       if (current.rows || current.headers) finish(current.title)
-      if (caption) paragraph(caption)
       const { headers, rows, bodyElements } = tableGrid(table)
+      const readableCaption = table.caption ? text(table.caption) : caption
+      if (readableCaption && (current.title === 'Report details' || table.caption?.classList.contains('legacy-report-section-name'))) {
+        const demographic = readableCaption === 'Agency demographics' && headers?.[0]
+        current.title = demographic || readableCaption
+      } else if (caption && caption !== current.title) paragraph(caption)
       current.headers = headers
       current.rows = []
       for (const [index, row] of rows.entries()) {
@@ -128,9 +132,9 @@ export function buildReportPrintContent(report: LegacyReport, result: LegacyRepo
   const range = usesRange && parameters.ReportPeriodStart && parameters.ReportPeriodEnd ? [parameters.ReportPeriodStart, parameters.ReportPeriodEnd].map(reportDateDisplay).join(' – ') : ''
   const selected = report.parameters.filter(field => !field.hidden && !['ReportPeriodStart', 'ReportPeriodEnd'].includes(field.name) && parameters[field.name] != null).map(field => {
     const value = String(parameters[field.name])
-    return (field.prompt || field.name) + ': ' + (field.values.find(entry => entry.value === value)?.label || reportDateDisplay(value))
+    return (field.prompt || field.name) + ': ' + reportDateDisplay(field.values.find(entry => entry.value === value)?.label || value)
   })
-  const generated = 'Generated ' + reportDateDisplay(result.generatedAt).split(' ')[0]
+  const generated = 'Generated ' + reportTimestampDisplay(result.generatedAt)
   let subtitle = [range, ...selected, generated].filter(Boolean).join(' · ')
   let sections: ReportPdfSection[]
   if (q) {
@@ -150,6 +154,6 @@ export function buildReportPrintContent(report: LegacyReport, result: LegacyRepo
       detached.unmount()
     }
   } else sections = renderedSections(output, title)
-  if (result.warnings.length) sections.push({ title: 'Data availability and review notes', paragraphs: [...new Set(result.warnings.map(reportDateDisplay))] })
+  if (result.warnings.length) sections.push({ title: 'Review notes', paragraphs: [...new Set(result.warnings.map(reportDateDisplay))] })
   return { title, subtitle, sections }
 }

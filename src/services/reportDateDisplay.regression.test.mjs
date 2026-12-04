@@ -17,17 +17,40 @@ const dates = compile('reportDateDisplay.ts')
 test('report date display pads dates and preserves date-only days without timezone conversion', () => {
   assert.equal(dates.reportDateDisplay('2026-01-02'), '01/02/2026')
   assert.equal(dates.reportDateDisplay('1/2/2026'), '01/02/2026')
-  assert.equal(dates.reportDateDisplay('2026-12-31T23:30:00-07:00'), '12/31/2026 23:30:00-07:00')
+  assert.equal(dates.reportDateDisplay('2026-11-01T00:00:00'), '11/01/2026 00:00:00')
+  assert.equal(dates.reportDateDisplay('2026-12-31T23:30:00-07:00'), '12/31/2026 11:30 PM MST')
   assert.equal(dates.reportDateDisplay('Report dates: 2026-10-01 through 2026-12-31'), 'Report dates: 10/01/2026 through 12/31/2026')
   assert.equal(dates.reportDateDisplay('81234567-1234-4567-8910-000000000001'), '81234567-1234-4567-8910-000000000001')
   assert.equal(dates.reportDateDisplay('=HYPERLINK("x","y")'), '=HYPERLINK("x","y")')
   assert.equal(dates.reportDateDisplay(null), '')
 })
+test('generated instants and timestamps embedded in report copy use Phoenix time', () => {
+  assert.equal(dates.reportTimestampDisplay('2026-12-04T14:42:30.772Z'), '12/04/2026 07:42 AM MST')
+  assert.equal(dates.reportTimestampDisplay('2026-01-01T02:30:00Z'), '12/31/2025 07:30 PM MST')
+  assert.equal(dates.reportTimestampDisplay('2026-07-01T12:00:00Z'), '07/01/2026 05:00 AM MST')
+  assert.equal(dates.reportDateDisplay('Generated 2026-12-04T14:42:30.772Z. Dates: 2026-11-01 through 2026-11-30.'), 'Generated 12/04/2026 07:42 AM MST. Dates: 11/01/2026 through 11/30/2026.')
+  assert.equal(dates.reportDateDisplay('Month: 2026-11'), 'Month: 11/2026')
+  assert.equal(dates.reportTimestampDisplay('2026-01-01'), '01/01/2026')
+  assert.equal(dates.reportTimestampDisplay('not a timestamp'), 'not a timestamp')
+})
+
+test('Glendale captions show a useful title and a consistently formatted real period', () => {
+  const { glendaleTables } = compile('glendaleLayout.ts', {
+    './reportDateDisplay': dates,
+    './glendalePlan': { GLENDALE_SECTIONS: [{ name: 'Glendale_IndividualDemographics', columns: [] }] },
+  })
+  const row = { Month: '2026-11', Demographic: 'Race / Ethnicity', PeriodStart: '2026-11-01', PeriodEnd: '2026-11-30', Category: 'White', Count: 2 }
+  const [table] = glendaleTables('Glendale_IndividualDemographics', [row])
+  assert.equal(table.caption, 'Race / Ethnicity · 11/01/2026 – 11/30/2026')
+  assert.equal(table.rows[0], row)
+  assert.equal(row.PeriodStart, '2026-11-01')
+})
+
 test('quarterly report period and table dates use MM/DD/YYYY while input remains ISO', () => {
   const View = compile('QuarterlyReportView.tsx', {
     './reportCountingUnit': compile('reportCountingUnit.ts'),
     './reportColumnLabels': compile('reportColumnLabels.ts'),
-    './ColumnResizeHandle': { __esModule: true, default: () => null },
+    './ReportActionIcon': { __esModule: true, default: () => null },
     './ReportTableTools': { __esModule: true, default: () => null },
     './downloadReportRows': { reportFilename: (...parts) => parts.filter(Boolean).join(' - ') },
     react: React, 'react/jsx-runtime': jsx, './quarterlyEvidence': {}, './QuarterlyEvidenceTable': {}, './reportDateDisplay': dates,

@@ -1,3 +1,4 @@
+import ReportActionIcon from './ReportActionIcon'
 import { useEffect, useRef, useState } from 'react'
 import { getDocument, type PDFDocumentLoadingTask, type PDFDocumentProxy } from 'pdfjs-dist'
 // Register the bundled renderer locally. The hosted app cannot rely on a public worker URL.
@@ -184,21 +185,21 @@ export default function ReportPdfPreview({ blob, filename, error, onClose }: Pre
   const problem = error || viewerError
   return <dialog className="report-pdf-preview" ref={dialog} onCancel={onClose} aria-labelledby="report-pdf-title">
     <header className="report-pdf-toolbar"><h2 id="report-pdf-title">Print preview</h2><div className="report-pdf-actions">
-      {url && <a className="secondary" href={url} download={filename}>Download PDF</a>}
-      <button type="button" className="primary" disabled={!pdf || !!printPage} onClick={print}>Print PDF</button>
-      <button type="button" className="secondary" onClick={onClose} autoFocus>Close</button>
+      {url && <a className="report-action report-action-link" href={url} download={filename}><ReportActionIcon name="download" /><span>Download PDF</span></a>}
+      <button type="button" className="report-action report-action-outline" disabled={!pdf || !!printPage} onClick={print}><ReportActionIcon name="print" /><span>Print PDF</span></button>
+      <button type="button" className="report-close" aria-label="Close" title="Close preview" onClick={onClose} autoFocus><ReportActionIcon name="close" /></button>
     </div></header>
     {pdf && <nav className="report-pdf-pager" aria-label="PDF pages">
       {!!sections.length && <label>Section <select aria-label="Jump to report section" value="" onChange={event => { if (event.target.value) setPage(Number(event.target.value)) }}><option value="">Jump to a section</option>{sections.map((section, index) => <option key={index} value={section.page}>{section.title}</option>)}</select></label>}
-      <button type="button" className="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous page</button>
+      <button type="button" className="report-page-button" aria-label="Previous page" title="Previous page" disabled={page <= 1} onClick={() => setPage(page - 1)}><ReportActionIcon name="back" /></button>
       <span aria-live="polite">Page {page} of {pdf.numPages}</span>
-      <button type="button" className="secondary" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}>Next page</button>
-      <button type="button" className="secondary" onClick={() => setFitWidth(value => !value)}>{fitWidth ? 'Fit page' : 'Fit width'}</button>
+      <button type="button" className="report-page-button" aria-label="Next page" title="Next page" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}><ReportActionIcon name="next" /></button>
+      <button type="button" className="report-action report-action-link" onClick={() => setFitWidth(value => !value)}><ReportActionIcon name="fit" /><span>{fitWidth ? 'Fit page' : 'Fit width'}</span></button>
     </nav>}
     {printPage > 0 && pdf && <div className="report-pdf-progress" role="status"><span>Preparing page {printPage} of {pdf.numPages} for printing</span><progress value={printPage} max={pdf.numPages} />
-      <button type="button" className="secondary" onClick={() => { printJob.current?.abort(); setPrintPage(0) }}>Cancel</button></div>}
+      <button type="button" className="report-action report-action-link" onClick={() => { printJob.current?.abort(); setPrintPage(0) }}>Cancel</button></div>}
     {printError && <p className="report-pdf-message" role="alert">{printError}</p>}
-    {problem && <div className="report-pdf-message" role="alert">{problem} {blob && viewerError && <button type="button" className="secondary" onClick={() => setAttempt(value => value + 1)}>Retry preview</button>}</div>}
+    {problem && <div className="report-pdf-message" role="alert">{problem} {blob && viewerError && <button type="button" className="report-action report-action-link" onClick={() => setAttempt(value => value + 1)}>Retry preview</button>}</div>}
     <div className={'report-pdf-stage' + (fitWidth ? ' report-pdf-fit-width' : '')} aria-busy={!ready && !problem}>
       {!ready && !problem && <progress aria-label="Preparing PDF preview" />}
       <div className="report-pdf-paper" ref={pageContainer} />

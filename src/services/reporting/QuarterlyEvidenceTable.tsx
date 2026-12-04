@@ -1,3 +1,4 @@
+import ReportActionIcon from './ReportActionIcon'
 import { downloadReportRows, reportFilename } from './downloadReportRows'
 import { reportColumnLabel } from './reportColumnLabels'
 import { compareReportRecords } from './reportRecordCompare'
@@ -57,17 +58,19 @@ export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
       <input type="search" value={search} placeholder="Client, program, record ID or date" onChange={event => { setSearch(event.target.value); setPage(0) }} />
     </label>
     <div className="report-record-actions">
-      <button type="button" className="secondary" disabled={!detail.rows.length} onClick={() => downloadReportRows(detail.rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'All rows'), result.displayIds)}>Download all rows</button>
-      {search && <button type="button" className="secondary" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
-      <button type="button" className="secondary" disabled={!rows.length} onClick={() => downloadReportRows(rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'Filtered rows'), result.displayIds)}>Download filtered rows</button>
-      <details className="report-column-chooser"><summary>Columns ({fields.length})</summary><div>{availableFields.map(column => <label key={column.key}><input type="checkbox" checked={!hiddenColumns.includes(column.key)} disabled={fields.length === 1 && fields[0].key === column.key} onChange={event => setHiddenColumns(current => event.target.checked ? current.filter(key => key !== column.key) : [...current, column.key])} />{reportColumnLabel(column.label)}</label>)}</div></details>
+      {search && <button type="button" className="report-action-link" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
+      <details className="report-download-menu" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}><summary><ReportActionIcon name="download" /><span>Download</span></summary><div>
+        <button type="button" className="report-action-link" aria-label="Download all rows" disabled={!detail.rows.length} onClick={() => downloadReportRows(detail.rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'All rows'), result.displayIds)}>All rows</button>
+        {search && <button type="button" className="report-action-link" aria-label="Download filtered rows" disabled={!rows.length} onClick={() => downloadReportRows(rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'Filtered rows'), result.displayIds)}>Matching rows</button>}
+      </div></details>
+      <details className="report-column-chooser"><summary><ReportActionIcon name="columns" /><span>Columns ({fields.length})</span></summary><div>{availableFields.map(column => <label key={column.key}><input type="checkbox" checked={!hiddenColumns.includes(column.key)} disabled={fields.length === 1 && fields[0].key === column.key} onChange={event => setHiddenColumns(current => event.target.checked ? current.filter(key => key !== column.key) : [...current, column.key])} />{reportColumnLabel(column.label)}</label>)}</div></details>
     </div>
     <p className="hint" role="status">{rows.length.toLocaleString()} matching records of {detail.rows.length.toLocaleString()} total</p>
     </div>
     {!rows.length && <p role="status">No records match your search.</p>}
-    <div className="quarterly-pager"><span>Rows {rows.length ? page * pageSize + 1 : 0}–{Math.min((page + 1) * pageSize, rows.length)} of {rows.length.toLocaleString()}</span>
-      {rows.length > pageSize && <><button type="button" className="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous page</button>
-        <button type="button" className="secondary" disabled={(page + 1) * pageSize >= rows.length} onClick={() => setPage(page + 1)}>Next page</button></>}
+    <div className="quarterly-pager report-pager"><span>Rows {rows.length ? page * pageSize + 1 : 0}–{Math.min((page + 1) * pageSize, rows.length)} of {rows.length.toLocaleString()}</span>
+      {rows.length > pageSize && <><button type="button" className="report-page-button" aria-label="Previous page" title="Previous page" disabled={page === 0} onClick={() => setPage(page - 1)}><ReportActionIcon name="back" /></button>
+        <button type="button" className="report-page-button" aria-label="Next page" title="Next page" disabled={(page + 1) * pageSize >= rows.length} onClick={() => setPage(page + 1)}><ReportActionIcon name="next" /></button></>}
     </div>
 
     <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(c => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.ascending ? 'ascending' : 'descending') : 'none'}>

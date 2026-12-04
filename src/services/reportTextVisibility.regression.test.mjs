@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
@@ -20,7 +20,7 @@ function load(file) {
     if (name === 'react/jsx-runtime') return jsx
     if (name === './ReportRowsDialog') return { __esModule: true, default: () => null }
     assert.ok(name.startsWith('./'), name)
-    return load(name.slice(2) + '.ts')
+    return load(name.slice(2) + (existsSync(new URL('./reporting/' + name.slice(2) + '.tsx', import.meta.url)) ? '.tsx' : '.ts'))
   } })
   return module.exports
 }

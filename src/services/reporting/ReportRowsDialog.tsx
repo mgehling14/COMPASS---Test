@@ -1,3 +1,4 @@
+import ReportActionIcon from './ReportActionIcon'
 import { reportCountingUnit } from './reportCountingUnit'
 import { downloadReportRows, reportFilename } from './downloadReportRows'
 import { reportColumnLabel } from './reportColumnLabels'
@@ -44,22 +45,24 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
     return [...matching].sort((a, b) => compareReportRecords(displayIds[value(a).toLowerCase()] ?? value(a), displayIds[value(b).toLowerCase()] ?? value(b)) * (sort.asc ? 1 : -1))
   }, [sort, data, displayIds, search])
   return <dialog ref={dialog} onCancel={close} className="report-record-dialog" aria-labelledby="report-rows-heading">
-    <header><h2 id="report-rows-heading">{data.title}</h2><button type="button" className="secondary" onClick={close}>Close</button></header>
+    <header><h2 id="report-rows-heading">{data.title}</h2><button type="button" className="report-close" aria-label="Close" title="Close details" onClick={close}><ReportActionIcon name="close" /></button></header>
     <details className="report-counting-basis"><summary>Counting basis</summary><p className="hint">{reportCountingUnit(data.title)}</p>
-    {data.grain === 'calculation' && <p className="hint">These are the dataset rows used by this report formula. A record ID opens its Compass record. Some historical queries return a subtotal without its individual record IDs. Multiple rows can support one distinct count.</p>}</details>
+    {data.grain === 'calculation' && <p className="hint">These records support the total. A client may appear in more than one row. Select a linked record to open it. Some older totals have no individual record links.</p>}</details>
     <div className="report-drilldown-toolbar">
     <label className="report-record-search">Find a record
       <input type="search" value={search} placeholder="Client, program, record ID or date" onChange={event => { setSearch(event.target.value); setPage(0) }} />
     </label>
     <div className="report-record-actions">
-      {search && <button type="button" className="secondary" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
-      <button type="button" className="secondary" disabled={!rows.length} onClick={() => downloadReportRows(rows, reportFilename(data.title, '', 'Filtered rows'), displayIds)}>Download filtered rows</button>
-      <button type="button" className="secondary" disabled={!data.rows.length} onClick={() => downloadReportRows(data.rows, reportFilename(data.title, '', 'All rows'), displayIds)}>Download all rows</button>
+      {search && <button type="button" className="report-action-link" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
+      <details className="report-download-menu" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}><summary><ReportActionIcon name="download" /><span>Download</span></summary><div>
+        <button type="button" className="report-action-link" aria-label="Download all rows" disabled={!data.rows.length} onClick={() => downloadReportRows(data.rows, reportFilename(data.title, '', 'All rows'), displayIds)}>All rows</button>
+        {search && <button type="button" className="report-action-link" aria-label="Download filtered rows" disabled={!rows.length} onClick={() => downloadReportRows(rows, reportFilename(data.title, '', 'Filtered rows'), displayIds)}>Matching rows</button>}
+      </div></details>
     </div>
     <p className="hint" role="status">{rows.length.toLocaleString()} matching records of {data.rows.length.toLocaleString()} total</p>
     </div>
     <div className="report-drilldown-meta"><p>{rows.length ? `Rows ${page * 50 + 1}–${Math.min((page + 1) * 50, rows.length)} of ${rows.length.toLocaleString()}` : search ? 'No records match your search.' : 'No contributing records.'}</p>
-    {!data.columns && allFields.length > 12 && <button type="button" className="secondary" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? 'Show key columns' : `Show all ${allFields.length} columns`}</button>}
+    {!data.columns && allFields.length > 12 && <button type="button" className="report-action-link report-column-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><ReportActionIcon name="columns" /><span>{expanded ? 'Key columns' : `All ${allFields.length} columns`}</span></button>}
     </div>
     {rows.length > 0 && <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(field => <th key={field} scope="col" aria-sort={sort?.key === field ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => { setSort({ key: field, asc: sort?.key === field ? !sort.asc : true }); setPage(0) }}>{heading(field)} <span aria-hidden="true">{sort?.key === field ? (sort.asc ? '↑' : '↓') : '↕'}</span></button></th>)}</tr></thead>
@@ -69,6 +72,6 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
         const target = reportRecordTarget(field, value, recordSources)
         return <td key={field} className={typeof row[field] === 'number' ? 'report-number' : undefined}>{target && openRecord ? <button type="button" className="impact-roster-record-link" onClick={() => openRecord(target.source, target.id)}>{label}</button> : label}</td>
       })}</tr>)}</tbody></table></div>}
-    {rows.length > 50 && <footer><button type="button" className="secondary" disabled={!page} onClick={() => setPage(page - 1)}>Previous</button> Page {page + 1} of {Math.ceil(rows.length / 50)} <button type="button" className="secondary" disabled={(page + 1) * 50 >= rows.length} onClick={() => setPage(page + 1)}>Next</button></footer>}
+    {rows.length > 50 && <footer className="report-pager" aria-label="Record pages"><button type="button" className="report-page-button" aria-label="Previous page" title="Previous page" disabled={!page} onClick={() => setPage(page - 1)}><ReportActionIcon name="back" /></button><span aria-live="polite" aria-label={`Page ${page + 1} of ${Math.ceil(rows.length / 50)}`}>{page + 1} / {Math.ceil(rows.length / 50)}</span><button type="button" className="report-page-button" aria-label="Next page" title="Next page" disabled={(page + 1) * 50 >= rows.length} onClick={() => setPage(page + 1)}><ReportActionIcon name="next" /></button></footer>}
   </dialog>
 }

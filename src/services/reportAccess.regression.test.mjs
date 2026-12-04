@@ -35,6 +35,7 @@ function panel(native = true) {
   let firstState = true
   const Component = compile(panelSource, {
     react: { ...React, useState(initial) { const value = firstState && initial === '' ? catalog.reports[0].id : initial; firstState = false; return React.useState(value) } }, 'react/jsx-runtime': jsx,
+    './ReportActionIcon': compile(readFileSync(new URL('./reporting/ReportActionIcon.tsx', import.meta.url), 'utf8'), { 'react/jsx-runtime': jsx }),
     './downloadReportRows': { downloadReportRows() {}, reportFilename: (...parts) => parts.filter(Boolean).join(' - ') },
     './reportLabels': compile(readFileSync(new URL('./reporting/reportLabels.ts', import.meta.url), 'utf8')),
     './legacyReportCatalog.json': { default: catalog },

@@ -204,9 +204,9 @@ test('repeated records, conflicting links, cancellation and future-only ranges d
 test('section downloads and screen share the report palette and layouts, block unavailable exports, and retain mapping needs', async () => {
   const f = fixture(); f.enrollment(f.client())
   const result = await f.run(), View = load('GlendaleReportView').default, html = renderToStaticMarkup(React.createElement(View, { result, parameters: { ReportPeriodStart: '2026-07-01', ReportPeriodEnd: '2026-07-31' } }))
-  assert.equal((html.match(/Download section CSV/g) || []).length, 6)
-  assert.equal((html.match(/Download section Word/g) || []).length, 6)
-  assert.match(html, /current active membership/i); assert.match(html, /HoH|Head.of.Household/i)
+  assert.equal((html.match(/aria-label="Download [^"]+ CSV"/g) || []).length, 6)
+  assert.equal((html.match(/aria-label="Download [^"]+ Word"/g) || []).length, 6)
+  assert.match(html, /Eligible households first counted/i); assert.match(html, /household’s head/i)
   for (const section of plan.GLENDALE_SECTIONS) {
     const word = exportsApi.glendaleSectionWord(section.name, result.datasets[section.name], '2026-07-01', '2026-07-31')
     for (const color of ['#7d256e', '#096052', '#bbd63d', '#4e4f4f']) assert.ok(word.includes(color))
@@ -322,7 +322,7 @@ test('approved Glendale release supports Reporting users with default mappings b
   assert.equal(descendants(tree, 'summary').some((summary) => /IT Admin/.test(String(summary.props.children))), false)
   const dates = descendants(tree, 'input').filter((input) => input.props.type === 'date')
   dates[0].props.onChange({ target: { value: '2026-07-01' } }); dates[1].props.onChange({ target: { value: '2026-07-31' } })
-  tree = render(); descendants(tree, 'button').find((button) => button.props.children === 'Run report').props.onClick()
+  tree = render(); descendants(tree, 'button').find((button) => button.props['aria-label'] === 'Run report').props.onClick()
   await new Promise((resolve) => setTimeout(resolve, 0)); tree = render()
   assert.equal(calls.length, 1)
   assert.equal(calls[0][1].HouseholdHistory.alias, 'cmps_householdhistories')

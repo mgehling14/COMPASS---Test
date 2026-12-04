@@ -197,7 +197,7 @@ test('Program Metrics offers summary export, while VOCA disables only unavailabl
   assert.match(funded, /Client demographics DQ/)
   assert.match(funded, /Client services DQ/)
   assert.match(funded, /Unavailable: The VOCA form source was denied\./)
-  const downloads = [...funded.matchAll(/<strong>([^<]+)<\/strong><p\b[^>]*>[^<]*<\/p><\/div><div\b[^>]*><button\b([^>]*)>View rows<\/button><button\b([^>]*)>Download CSV<\/button>/g)]
+  const downloads = [...funded.matchAll(/<strong>([^<]+)<\/strong><p\b[^>]*>[^<]*<\/p><\/div><div\b[^>]*><button\b([^>]*)>[\s\S]*?<\/button><button\b([^>]*)>[\s\S]*?<\/button>/g)]
   const controls = new Map(downloads.map(([, title, view, csv]) => [title, [view, csv]]))
   assert.ok(controls.get('VOCA receiving demographics')?.every(attributes => /\bdisabled=/.test(attributes)))
   assert.ok(controls.get('VOCA direct-service records')?.every(attributes => !/\bdisabled=/.test(attributes)))
@@ -320,6 +320,9 @@ test('monthly data quality checks inherit the completed report dates and return 
   const detail = render()
   assert.match(renderToStaticMarkup(detail), /<fieldset disabled="" class="reporting-parameters"/)
   assert.ok(button(detail, 'Print report'))
+  assert.match(renderToStaticMarkup(detail), /aria-label="Report path"/)
+  assert.match(renderToStaticMarkup(detail), /class="report-action-link reporting-back"/)
+  assert.doesNotMatch(renderToStaticMarkup(detail), /class="secondary reporting-back"/)
   assert.match(renderToStaticMarkup(detail), /<input type="checkbox" checked=""\/> Expand all collapsible report details/)
   button(detail, 'Back to ' + report.title).props.onClick()
   assert.match(renderToStaticMarkup(render()), /<input type="checkbox"\/> Expand all collapsible report details/)
@@ -473,20 +476,26 @@ test('legacy record links use the eligible source table for ambiguous identifier
   assert.equal(reportRecordTarget('svcs_RecordID', 'record unavailable'), undefined)
 })
 
-test('report selector stays simple and per-report periods survive switching with the correct fiscal shortcut', () => {
+test('report selector stays simple and remembers selected periods without period shortcut buttons', () => {
   const hooks = hookHarness(), props = { canView: true, canManage: false }
   const load = moduleLoader({ react: hooks.react, DateClass: fixedDate('2026-12-02T19:00:00Z') })
   const Panel = load('LegacyReportsPanel').default
   const render = () => hooks.render(Panel, props)
   const selectReport = id => reportSelect(render()).props.onChange({ target: { value: id } })
   selectReport('des-dv-quarterly-report-exhibit-f-v26-3')
-  button(render(), 'Previous quarter').props.onClick()
+  const options = render()
+  function quarterSelect(tree) {
+    if (!React.isValidElement(tree)) return undefined
+    if (tree.type === 'select' && tree.props.value === 'Q1') return tree
+    return React.Children.toArray(tree.props.children).map(quarterSelect).find(Boolean)
+  }
+  quarterSelect(options).props.onChange({ target: { value: 'Q2' } })
   let html = renderToStaticMarkup(render())
-  assert.match(html, /07\/01\/2026.*09\/30\/2026/)
-  assert.match(html, /value="2026" selected="">FY2026/)
+  assert.match(html, /01\/01\/2027.*03\/31\/2027/)
+  assert.doesNotMatch(html, /Previous quarter|Previous month|Previous fiscal year/)
   selectReport('voca-quarterly-client-data-v26-0')
   selectReport('des-dv-quarterly-report-exhibit-f-v26-3')
-  assert.match(renderToStaticMarkup(render()), /07\/01\/2026.*09\/30\/2026/)
+  assert.match(renderToStaticMarkup(render()), /01\/01\/2027.*03\/31\/2027/)
   html = renderToStaticMarkup(render().props.children[0])
   assert.match(html, /DV and SV SAGE Report/)
   assert.match(html, /ACJC CAAFA Shelter Annual Report/)
@@ -522,4 +531,54 @@ test('rerunning keeps the completed report visible and cancel restores that comp
   const html = renderToStaticMarkup(render())
   assert.match(html, /Update cancelled. Showing the previous completed report/)
   assert.doesNotMatch(html, /class="reporting-progress"/)
+})
+
+
+test('record review uses one download menu, compact paging and an icon close action', () => {
+  const hooks = hookHarness()
+  const Table = moduleLoader({ react: hooks.react })('QuarterlyEvidenceTable').QuarterlyEvidenceTable
+  const detail = { title: 'Clients', rows: Array.from({ length: 101 }, (_, index) => ({ ClientRecordID: `CP-${String(index).padStart(3, '0')}`, Program: 'DVSTOP', Contribution: 1 })) }
+  const result = { displayIds: {}, quarterly: { period: { start: '2026-10-01', end: '2026-12-31' } } }
+  const view = () => hooks.render(Table, { detail, result })
+  let html = renderToStaticMarkup(view())
+  assert.equal((html.match(/class="report-download-menu"/g) || []).length, 1)
+  assert.match(html, /aria-label="Download all rows"/)
+  assert.doesNotMatch(html, /aria-label="Download filtered rows"/)
+  assert.match(html, /class="report-page-button" aria-label="Next page"/)
+  button(view(), 'Next page').props.onClick()
+  assert.match(renderToStaticMarkup(view()), /Rows 101–101 of 101/)
+  function search(tree) {
+    if (!React.isValidElement(tree)) return undefined
+    if (tree.type === 'input' && tree.props.type === 'search') return tree
+    return React.Children.toArray(tree.props.children).map(search).find(Boolean)
+  }
+  search(view()).props.onChange({ target: { value: 'CP-001' } })
+  html = renderToStaticMarkup(view())
+  assert.match(html, /aria-label="Download filtered rows"/)
+  assert.match(html, /1 matching records of 101 total/)
+  assert.match(html, /Rows 1–1 of 1/)
+  const dialogHooks = hookHarness()
+  const Dialog = moduleLoader({ react: dialogHooks.react })('ReportRowsDialog').default
+  let closed = false
+  const dialog = dialogHooks.render(Dialog, { data: { title: 'Calculation details', rows: detail.rows }, displayIds: {}, close: () => { closed = true } })
+  assert.match(renderToStaticMarkup(dialog), /class="report-close" aria-label="Close"/)
+  button(dialog, 'Close').props.onClick()
+  assert.equal(closed, true)
+})
+
+test('DQ cards use plain-language copy while the original calculation notes remain collapsed in details', async () => {
+  const { snapshot } = fixture()
+  const result = await calculate('des-dv', snapshot)
+  const hooks = hookHarness()
+  const View = moduleLoader({ react: hooks.react })('QuarterlyReportView').default
+  const view = () => hooks.render(View, { result })
+  const first = result.quarterly.downloads[0]
+  const original = renderToStaticMarkup(React.createElement('p', { className: 'hint' }, first.description))
+  let html = renderToStaticMarkup(view())
+  assert.match(html, /Client records supporting this measure\./)
+  assert.equal(html.includes(original), false, 'technical calculation notes must not appear on the default card')
+  button(view(), 'View rows').props.onClick()
+  html = renderToStaticMarkup(view())
+  assert.match(html, /<details class="report-counting-basis"><summary>Counting basis<\/summary>/)
+  assert.equal(html.includes(original), true, 'complete original calculation notes remain available inside Counting basis')
 })

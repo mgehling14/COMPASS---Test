@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import vm from 'node:vm'
+import ts from 'typescript'
+
+function compile(name, dependencies = {}) {
+  const module = { exports: {} }
+  const source = readFileSync(new URL('./reporting/' + name, import.meta.url), 'utf8')
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  vm.runInNewContext(js, { module, exports: module.exports, Date, Intl, require: key => {
+    assert.ok(key in dependencies, key)
+    return dependencies[key]
+  } })
+  return module.exports
+}
+const dates = compile('reportDateDisplay.ts')
+const { buildReportPrintContent } = compile('reportPrintContent.ts', {
+  react: {}, 'react-dom': {}, 'react-dom/client': {},
+  './LegacyReportView': {}, './reportColumnLabels': compile('reportColumnLabels.ts'), './reportDateDisplay': dates,
+})
+const cell = textContent => ({ textContent, childElementCount: 0, children: [], colSpan: 1, rowSpan: 1 })
+function outputFixture() {
+  const heading = { tagName: 'H3', textContent: 'Agency demographics', matches: () => false }
+  const generated = { tagName: 'P', textContent: 'Generated 2026-01-01T02:30:00Z. Current program labels are shown; source calculations use compatibility labels to preserve legacy grouping.', matches: selector => selector.includes('.report-generated') }
+  const header = { cells: ['Gender', 'Total'].map(cell) }
+  const row = { cells: ['Female', '24'].map(cell), hasAttribute: () => false }
+  const table = {
+    tagName: 'TABLE', rows: [header, row], tHead: { rows: [header] },
+    caption: { textContent: 'Agency demographics', classList: { contains: () => true } },
+    getAttribute: () => null, matches: () => false,
+  }
+  return { children: [heading, generated, table], matches: selector => selector === '.legacy-report-output', querySelector: selector => selector.includes('h3') ? heading : null, hasAttribute: () => false }
+}
+
+test('PDF metadata uses Phoenix time and demographic headings without duplicated technical copy', () => {
+  const report = { title: 'Agency demographics', parameters: [{ name: 'FiscalYear', prompt: 'Fiscal Year', hidden: false, values: [] }] }
+  const result = { generatedAt: '2026-01-01T02:30:00Z', warnings: [], datasets: {}, displayIds: {} }
+  const output = outputFixture()
+  const second = { ...output.children[2], rows: [{ cells: ['Race', 'Total'].map(cell) }, { cells: ['White', '24'].map(cell), hasAttribute: () => false }], tHead: { rows: [{ cells: ['Race', 'Total'].map(cell) }] } }
+  output.children.push(second)
+  const content = buildReportPrintContent(report, result, { FiscalYear: 2026 }, output)
+  assert.equal(content.subtitle, 'Fiscal Year: 2026 · Generated 12/31/2025 07:30 PM MST')
+  assert.equal(content.sections[0].title, 'Gender')
+  assert.equal(content.sections[1].title, 'Race')
+  assert.equal(JSON.stringify(content.sections[0].headers), JSON.stringify(['Gender', 'Total']))
+  assert.equal(JSON.stringify(content.sections[0].rows), JSON.stringify([['Female', '24']]))
+  assert.doesNotMatch(JSON.stringify(content), /Current program labels|compatibility labels|Report details|2026-01-01/)
+  assert.equal(result.generatedAt, '2026-01-01T02:30:00Z')
+})
+
+test('quarterly PDF period days stay unchanged and generated time uses Phoenix year rollover', () => {
+  const report = { title: 'Quarterly report', parameters: [] }
+  const result = {
+    generatedAt: '2026-01-01T02:30:00Z', warnings: [], datasets: {}, displayIds: {},
+    quarterly: { metrics: [], rules: [], period: { start: '2025-10-01', end: '2025-12-31', calendar: 'October–September fiscal year' }, program: 'All programs', sections: [
+      { title: 'Service dates', description: 'Dates for 2025-12-01 through 2025-12-31.', columns: [{ key: 'date', label: 'Service date' }], rows: [{ date: '2025-12-31' }] },
+    ] },
+  }
+  const content = buildReportPrintContent(report, result, {}, outputFixture())
+  assert.match(content.subtitle, /10\/01\/2025 – 12\/31\/2025.*Generated 12\/31\/2025 07:30 PM MST/)
+  assert.equal(content.sections[1].rows[0][0], '12/31/2025')
+  assert.equal(content.sections[1].paragraphs[0], 'Dates for 12/01/2025 through 12/31/2025.')
+  assert.equal(result.quarterly.sections[0].rows[0].date, '2025-12-31')
+})

@@ -169,9 +169,25 @@ test('grouped RDL labels repeat while only authored toggle detail opens on expan
   const result = { datasets: { [table.dataset]: { rows: [{ Client_ProfileID: 'authored-toggle-detail', Bednights: 2, Program: 'Example' }] } }, warnings: [], displayIds: {}, generatedAt: '2026-11-01' }
   const render = expandDetails => renderToStaticMarkup(React.createElement(View, { report, result, parameters: {}, expandDetails, printAllPages: true }))
   const html = render(true)
-  const head = html.match(/<thead hidden="">(.*?)<\/thead>/s)?.[1] || ''
+  const head = html.match(/<thead class="report-group-head">(.*?)<\/thead>/s)?.[1] || ''
   for (const label of ['Group', 'ID', 'Name', 'Start Date', 'End Date', 'Bed Nights']) assert.ok(head.includes('>' + label + '</th>'), label)
   assert.match(html, /authored-toggle-detail/)
   assert.doesNotMatch(render(false), /authored-toggle-detail/)
   assert.doesNotMatch(html, /permanent-hidden-marker/)
+})
+
+
+test('collapsed grouped summaries span the table and expanded records retain a visible header', () => {
+  const report = catalog.reports.find(entry => entry.id === 'des-dv-bednight-dq-v26-0')
+  const table = report.items.find(entry => entry.kind === 'table')
+  const rows = [{ Program_Name: 'Faith House', Client_ProfileID: 'CP-PANEL', client_name: 'Panel Person', ServiceStartDate: '2026-11-01', Bednights: 2 }]
+  const result = { datasets: { [table.dataset]: { rows } }, warnings: [], displayIds: {}, generatedAt: '2026-12-04T01:30:00Z' }
+  const render = expandDetails => renderToStaticMarkup(React.createElement(View, { report, result, parameters: {}, expandDetails }))
+  const summary = render(false), detail = render(true)
+  assert.match(summary, /class="report-panel-grid"/)
+  assert.match(summary, /data-report-summary="true"><th scope="row" colSpan="6"/i)
+  assert.match(detail, /<thead class="report-group-head">/)
+  assert.match(detail, /Panel Person/)
+  assert.match(detail, /Generated 12\/03\/2026 06:30 PM MST/)
+  assert.doesNotMatch(detail, /compatibility labels|source calculations/)
 })
