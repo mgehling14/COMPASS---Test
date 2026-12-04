@@ -462,3 +462,48 @@
     .reporting-workspace .quarterly-sheet .legacy-report-scroll { scrollbar-width: thin; }
   }
 }
+
+/* Dashboard table treatment shared by report results and record viewers. */
+@media screen {
+  .reporting-workspace :is(.legacy-report-scroll, .quarterly-detail-grid) {
+    border: 1px solid var(--report-line);
+    border-radius: 10px;
+    overflow: auto;
+    background: var(--report-surface);
+  }
+  .reporting-workspace .legacy-report-output table,
+  .reporting-workspace .quarterly-dialog table,
+  .reporting-workspace .report-record-dialog table {
+    border-collapse: separate;
+    border-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .reporting-workspace .legacy-report-output table :is(th, td),
+  .reporting-workspace :is(.quarterly-dialog, .report-record-dialog) table :is(th, td) {
+    border: 0;
+    border-bottom: 1px solid var(--report-line);
+    padding: .7rem .85rem;
+    font-size: .8125rem;
+    line-height: 1.45;
+    vertical-align: middle;
+  }
+  .reporting-workspace .legacy-report-output table th,
+  .reporting-workspace :is(.quarterly-dialog, .report-record-dialog) table th {
+    background: color-mix(in srgb, var(--report-muted) 9%, var(--report-surface));
+    color: var(--report-ink);
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: normal;
+    text-align: left;
+  }
+  .reporting-workspace .quarterly-output table .quarterly-number { text-align: right; }
+  .reporting-workspace .legacy-report-output tbody tr:hover > td,
+  .reporting-workspace :is(.quarterly-dialog, .report-record-dialog) tbody tr:hover > td {
+    background: var(--report-wash);
+  }
+  .reporting-workspace .legacy-report-output tbody tr:last-child > td { border-bottom: 0; }
+  .reporting-workspace .legacy-report-section-name { padding: .7rem .85rem; }
+  @container reporting (max-width: 540px) {
+    .reporting-workspace .legacy-report-output table :is(th, td) { padding: .55rem .65rem; }
+  }
+}
