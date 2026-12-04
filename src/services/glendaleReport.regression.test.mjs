@@ -206,6 +206,8 @@ test('section downloads and screen share the report palette and layouts, block u
   const f = fixture(); f.enrollment(f.client())
   const result = await f.run(), View = load('GlendaleReportView').default, html = renderToStaticMarkup(React.createElement(View, { result, parameters: { ReportPeriodStart: '2026-07-01', ReportPeriodEnd: '2026-07-31' } }))
   assert.equal((html.match(/aria-label="Download [^"]+ CSV"/g) || []).length, 6)
+  assert.equal((html.match(/<header class="report-panel-heading">[\s\S]*?<\/header>/g) || []).length, 6)
+  assert.match(html, /<th scope="col" class="sasp-muskie-number">Total<\/th>/)
   assert.equal((html.match(/aria-label="Download [^"]+ Word"/g) || []).length, 6)
   assert.match(html, /Eligible households first counted/i); assert.match(html, /household’s head/i)
   for (const section of plan.GLENDALE_SECTIONS) {

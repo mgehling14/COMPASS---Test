@@ -188,6 +188,7 @@ test('each visible section has both downloads; unavailability disables them with
   const result = await f.run(), View = load('SaspMuskieReportView').default
   const html = renderToStaticMarkup(React.createElement(View, { result, parameters: { ReportPeriodStart: '2026-01-01', ReportPeriodEnd: '2026-03-31' } }))
   assert.equal((html.match(/aria-label="Download (?:Monthly|Annual) [^"]+ CSV"/g) || []).length, plan.SASP_MUSKIE_SECTIONS.length * 2)
+  assert.equal((html.match(/<header class="report-panel-heading">[\s\S]*?<\/header>/g) || []).length, plan.SASP_MUSKIE_SECTIONS.length * 2 + 1)
   assert.equal((html.match(/aria-label="Download (?:Monthly|Annual) [^"]+ Word"/g) || []).length, plan.SASP_MUSKIE_SECTIONS.length * 2)
   assert.match(html, /SASP MUSKIE Report/); assert.match(html, /Monthly/); assert.match(html, /Annual/)
   for (const section of plan.SASP_MUSKIE_SECTIONS) result.datasets[section.name] = { unavailable: 'Schema is unavailable' }
@@ -270,7 +271,7 @@ test('demographics use separate OVW-style two-column blocks without changing SAS
   const tables = [...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/g)].map((match) => match[1])
   assert.equal(tables.length, 4)
   for (const [index, table] of tables.entries()) {
-    assert.ok(table.includes('<th scope="col">' + groups[index].heading + '</th><th scope="col">Total</th>'))
+    assert.ok(table.includes('<th scope="col">' + groups[index].heading + '</th><th scope="col" class="sasp-muskie-number">Total</th>'))
     assert.match(table, /<tfoot><tr class="sasp-muskie-total"><td[^>]*>Total<\/td><td class="sasp-muskie-number">2<\/td>/)
   }
   for (const band of ['0–12', '13–17', '18–24', '25–59', '60+']) assert.ok(html.includes(band))

@@ -9,7 +9,7 @@ export default function SaspMuskieDemographics({ rows, count = row => saspCell(r
   return <div className="sasp-muskie-demographics">
     <p className="sasp-muskie-demographic-period">{reportDateDisplay(period.PeriodStart)} – {reportDateDisplay(period.PeriodEnd)}</p>
     <div className="report-table-grid">{saspDemographicTables(rows).map((group) => <section className="report-table-card" key={group.name}><div className="legacy-report-scroll"><table className="sasp-muskie-table sasp-muskie-demographic-table" key={group.name} aria-label={`${reportDateDisplay(period.Period)} ${group.heading}`}>
-      <thead><tr><th scope="col">{group.heading}</th><th scope="col">Total</th></tr></thead>
+      <thead><tr><th scope="col">{group.heading}</th><th scope="col" className="sasp-muskie-number">Total</th></tr></thead>
       <tbody>{group.rows.map((row, index) => <tr key={index}><td>{saspCell(row, 'Category')}</td><td className="sasp-muskie-number">{count(row)}</td></tr>)}</tbody>
       {total ? <tfoot><tr className="sasp-muskie-total"><td title="Distinct clients in this period">Total</td><td className="sasp-muskie-number">{count(total)}</td></tr></tfoot> : null}
     </table></div></section>)}</div>

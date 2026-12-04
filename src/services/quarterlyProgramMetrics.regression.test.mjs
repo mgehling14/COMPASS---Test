@@ -37,6 +37,7 @@ test('July fiscal YTD independently deduplicates recurring clients and includes 
   const result = f.run()
   assert.equal(metric(result, 'Clients served'), 1); assert.equal(metric(result, 'Distinct clients served, fiscal YTD'), 2)
   assert.equal(result.downloads.find(list => list.id === result.metrics[1].download).rows.length, 2)
+  assert.equal(result.metrics[1].detail, '07/01/2026 through 12/31/2026')
 })
 
 test('Pet transfers use maximum per verified HoH, pet category hours sum stored minutes once', () => {
