@@ -284,8 +284,8 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
           <QuarterlyReportView onPrint={previewReport} onOpenRecord={onOpenRecord} key={`${selected}-${result.generatedAt}`} result={result as QuarterlyReportResult} />
         ) : result ? (
           <>
-            <section className="legacy-report-validation">
-              <h4>Validation / Data Availability</h4>
+            <details key={result.generatedAt} className="legacy-report-validation reporting-source-details" open={Object.values(result.datasets).some(dataset => dataset.unavailable) || undefined}>
+              <summary>Data availability &amp; downloads <span>{result.warnings.length ? ` · ${result.warnings.length} review notes` : ''}</span></summary>
               <p>Not validated against production or legacy report totals yet. Data changes during a run may require rerunning. Current app archive boundaries apply.</p>
               {!sasp && !glendale && !desBos ? (
                 <label><input type="checkbox" checked={expandDetails} onChange={event => setExpandDetails(event.target.checked)} /> Expand all collapsible report details</label>
@@ -310,7 +310,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
                   )}
                 </div>
               ))}
-            </section>
+            </details>
             {sasp ? <SaspMuskieReportView onOpenRecord={onOpenRecord} result={result} parameters={parameters} expandDetails={expandDetails} />
               : glendale ? <GlendaleReportView onOpenRecord={onOpenRecord} result={result} parameters={parameters} />
                 : desBos ? <DesBosReportView onOpenRecord={onOpenRecord} report={report} result={result} parameters={parameters} />
