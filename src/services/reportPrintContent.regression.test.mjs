@@ -94,3 +94,23 @@ test('a shared matrix caption supplies PDF context without polluting the first c
   assert.deepEqual(Array.from(content.sections[0].headers), labels)
   assert.deepEqual(Array.from(content.sections[0].rows[0]), ['TANF Adult', '3', '2', '5'])
 })
+
+
+test('sequential shared matrix captions each become their own PDF section title', () => {
+  const output = outputFixture()
+  const titles = ['Shelter & TH — People Served', 'Shelter & TH — Occupancy', 'Shelter & TH — Exits']
+  const labels = ['Measure', 'DVSTOP', 'Faith House', 'Total']
+  const tables = titles.map((title, index) => {
+    const head = { cells: labels.map(cell) }
+    return { ...output.children[2], caption: { textContent: title, classList: { contains: () => false }, hasAttribute: name => name === 'data-report-shared-heading' },
+      tHead: { rows: [head] }, rows: [head, { cells: ['Value', String(index + 1), '2', String(index + 3)].map(cell), hasAttribute: () => false }] }
+  })
+  output.children.splice(2, 1, ...tables)
+  const content = buildReportPrintContent({ title: 'DES DV Monthly', parameters: [] }, { generatedAt: '2026-12-04', warnings: [], datasets: {}, displayIds: {} }, {}, output)
+  assert.deepEqual(Array.from(content.sections, section => section.title), titles)
+  content.sections.forEach((section, index) => {
+    assert.deepEqual(Array.from(section.headers), labels)
+    assert.deepEqual(Array.from(section.rows[0]), ['Value', String(index + 1), '2', String(index + 3)])
+    assert.equal(section.paragraphs?.length || 0, 0, 'Do not repeat the caption as description text')
+  })
+})

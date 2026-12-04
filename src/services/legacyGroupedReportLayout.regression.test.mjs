@@ -161,7 +161,7 @@ test('shared matrix ancestors become one caption while leaf headings and every v
   assert.equal(shared.length, 2)
   const report = { ...full, items: [table] }
   const html = renderToStaticMarkup(React.createElement(View, { report, parameters: {}, result: { generatedAt: '2026-12-04', warnings: [], displayIds: {}, datasets: { [table.dataset]: { rows } } } }))
-  const caption = html.match(/<caption class="report-table-caption">([\s\S]*?)<\/caption>/)?.[1] || ''
+  const caption = html.match(/<caption class="report-table-caption"[^>]*>([\s\S]*?)<\/caption>/)?.[1] || ''
   assert.match(caption, /Shelter &amp; TH/)
   assert.match(caption, /Section A\/H - People Served/)
   const head = html.match(/<thead>([\s\S]*?)<\/thead>/)?.[1] || ''

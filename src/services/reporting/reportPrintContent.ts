@@ -87,7 +87,8 @@ function renderedSections(output: HTMLElement, title: string): ReportPdfSection[
       if (current.rows || current.headers) finish(current.title)
       const { headers, rows, bodyElements } = tableGrid(table)
       const readableCaption = table.caption ? text(table.caption) : caption
-      if (readableCaption && (current.title === 'Report details' || table.caption?.classList.contains('legacy-report-section-name'))) {
+      const sharedHeading = table.caption?.hasAttribute?.('data-report-shared-heading') === true
+      if (readableCaption && (sharedHeading || current.title === 'Report details' || table.caption?.classList.contains('legacy-report-section-name'))) {
         const demographic = readableCaption === 'Agency demographics' && headers?.[0]
         current.title = demographic || readableCaption
       } else if (caption && caption !== current.title) paragraph(caption)
