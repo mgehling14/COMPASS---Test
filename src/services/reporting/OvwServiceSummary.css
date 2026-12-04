@@ -6,6 +6,7 @@
   .reporting-workspace .ovw-service-summary-content > .report-text-block { margin-bottom: .5rem; }
   .reporting-workspace .ovw-service-summary p { margin: 0 0 .75rem; color: var(--report-muted); font-size: .8rem; font-weight: 400; }
   .reporting-workspace .ovw-service-summary dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .25rem 1.5rem; margin: 0; }
+  .reporting-workspace .ovw-service-summary dl[data-single-metric] { max-width: 24rem; }
   .reporting-workspace .ovw-service-summary dl > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid var(--report-line); }
   .reporting-workspace .ovw-service-summary dt { font-size: .8rem; font-weight: 400; text-align: left; overflow-wrap: anywhere; }
   .reporting-workspace .ovw-service-summary dd { margin: 0; font-size: .9rem; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }

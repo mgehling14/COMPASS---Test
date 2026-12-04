@@ -24,7 +24,7 @@ function load(file) {
   } })
   return module.exports
 }
-const { ovwServiceSummary } = load('ovwReportLayout.ts')
+const { ovwDqSummary } = load('ovwReportLayout.ts')
 const { evaluateRdl, rdlEvidenceRows } = load('rdlExpressions.ts')
 const View = load('LegacyReportView.tsx').default
 const source = catalog.reports.find(report => report.id === 'ovw-dq-report-v26-1')
@@ -41,7 +41,7 @@ const render = (expandDetails, printAllPages = false) => renderToStaticMarkup(Re
 }))
 
 test('OVW service summary retains each original aggregate and exact category evidence', () => {
-  const summary = ovwServiceSummary(table)
+  const summary = ovwDqSummary(table)
   assert.equal(summary.metrics.length, 14)
   const context = { rows: rows.slice(0, 2), row: rows[0], parameters: {}, scopes: {} }
   const original = evaluateRdl(summary.item.paragraphs[0][0].value, context)
@@ -81,12 +81,71 @@ test('collapsed detail privacy and all-page PDF labels/records remain intact', (
 test('unrecognized OVW summary expressions fall back unchanged, without mutating source report', () => {
   const original = JSON.stringify(source)
   const copy = structuredClone(table)
-  const summary = ovwServiceSummary(copy)
+  const summary = ovwDqSummary(copy)
   summary.item.paragraphs[0][0].value += ' & "Additional measure"'
-  assert.equal(ovwServiceSummary(copy), undefined)
+  assert.equal(ovwDqSummary(copy), undefined)
   const hidden = structuredClone(table)
-  ovwServiceSummary(hidden).item.hidden = 'true'
-  assert.equal(ovwServiceSummary(hidden), undefined, 'Never promote a hidden summary into visible UI')
-  assert.equal(ovwServiceSummary({ ...table, dataset: 'Other' }), undefined)
+  ovwDqSummary(hidden).item.hidden = 'true'
+  assert.equal(ovwDqSummary(hidden), undefined, 'Never promote a hidden summary into visible UI')
+  assert.equal(ovwDqSummary({ ...table, dataset: 'Other' }), undefined)
   assert.equal(JSON.stringify(source), original)
+})
+
+
+const fixtureId = n => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`
+const section = dataset => source.items.find(item => item.kind === 'table' && item.dataset === dataset)
+function renderSection(dataset, records, expandDetails = true, printAllPages = false) {
+  const report = { ...source, items: [section(dataset)], datasets: source.datasets.filter(item => item.name === dataset) }
+  const displayIds = Object.fromEntries(records.map(row => [row.Client_ProfileID, 'CP-' + row.Client_ProfileID.slice(-3)]))
+  return renderToStaticMarkup(React.createElement(View, { report, expandDetails, printAllPages, parameters: {}, onOpenRecord: () => {},
+    result: { generatedAt: '2026-12-04T14:00:00Z', displayIds, warnings: [], datasets: { [dataset]: { rows: records } } },
+  }))
+}
+const base = (n, program = 'DVSTOP') => ({ Program_Name: program, Client_ProfileID: fixtureId(n), client_name: 'Record ' + n, ServiceStartDate: '2026-11-01', ServiceEndDate: '2026-11-30' })
+const sectionCases = [
+  { dataset: 'OVW_02_demographics', metric: 'Distinct Clients', records: [base(1), base(1), base(2), base(1, 'Other program')], value: 2, detailCount: 3, sourceLabel: '# of Distinct Clients: ' },
+  { dataset: 'OVW_04_bednights', metric: 'Bed Nights', records: [{ ...base(1), pe_RecordID: fixtureId(11), Bednights: 7 }, { ...base(1), pe_RecordID: fixtureId(12), Bednights: 5 }, { ...base(2, 'Other program'), pe_RecordID: fixtureId(13), Bednights: 3 }], value: 12, detailCount: 3, sourceLabel: 'Total Bednights: ' },
+  { dataset: 'OVW_05_calls', metric: 'Calls', records: [{ ...base(1), UniqueCall_ID: fixtureId(21), Call_Date: '2026-11-01', Call_Type: 'Unknown current value' }, { ...base(1), UniqueCall_ID: fixtureId(22), Call_Date: '2026-11-02', Call_Type: 'Another unknown value' }, { ...base(2, 'Other program'), UniqueCall_ID: fixtureId(23), Call_Date: '2026-11-03' }], value: 2, detailCount: 3, sourceLabel: '# of Calls: ' },
+]
+
+for (const fixture of sectionCases) {
+  test(`${fixture.metric} keeps its original program aggregate, evidence grain and record links`, () => {
+    const summary = ovwDqSummary(section(fixture.dataset))
+    assert.equal(summary.metrics.length, 1)
+    const records = fixture.records.filter(row => row.Program_Name === 'DVSTOP')
+    const context = { rows: records, row: records[0], parameters: {}, scopes: {} }
+    assert.equal(evaluateRdl(summary.metrics[0].expression, context), fixture.value)
+    assert.equal(evaluateRdl(summary.item.paragraphs[0][0].value, context), fixture.sourceLabel + fixture.value)
+    assert.deepEqual(Array.from(rdlEvidenceRows(summary.metrics[0].expression, context)), records)
+    const expanded = renderSection(fixture.dataset, fixture.records)
+    assert.equal((expanded.match(/class="ovw-service-summary-row"/g) || []).length, 2, 'One summary per program')
+    assert.equal((expanded.match(/class="impact-roster-record-link"/g) || []).length, fixture.detailCount, 'Keep each actual client record link')
+    assert.doesNotMatch(expanded, /Client ID Toggle|OVW Service Toggle|>Group<|Report expression needs review/)
+    assert.equal((expanded.match(/<thead/g) || []).length, 1)
+    assert.equal((expanded.match(/<tr/g) || []).length, 1 + 2 + fixture.detailCount, 'One heading row, program summaries and actual records only')
+    assert.match(expanded, new RegExp(`aria-label="View contributing rows for ${fixture.metric}, ${fixture.value}"[^>]*>${fixture.value}<`))
+    const collapsed = renderSection(fixture.dataset, fixture.records, false)
+    assert.doesNotMatch(collapsed, /CP-00[12]|class="impact-roster-record-link"/)
+    const printed = renderSection(fixture.dataset, fixture.records, true, true)
+    assert.equal((printed.match(new RegExp(fixture.sourceLabel, 'g')) || []).length, 2)
+    assert.equal((printed.match(/class="impact-roster-record-link"/g) || []).length, fixture.detailCount)
+  })
+}
+
+test('all OVW summary recognizers refuse hidden, toggled, changed and newly subgrouped totals', () => {
+  for (const fixture of sectionCases) {
+    for (const modify of [
+      summary => { summary.item.hidden = 'true' },
+      summary => { summary.item.toggle = 'Program' },
+      summary => { summary.item.paragraphs[0][0].value += ' & "Additional count"' },
+      summary => { summary.member.expressions = ['=Fields!Call_Type.Value'] },
+    ]) {
+      const copy = structuredClone(section(fixture.dataset))
+      modify(ovwDqSummary(copy))
+      assert.equal(ovwDqSummary(copy), undefined)
+    }
+    const headerless = structuredClone(section(fixture.dataset))
+    headerless.rowMembers[0].members[0] = { name: 'CallType', expressions: ['=Fields!Call_Type.Value'], filters: [], sorts: [], hidden: '', header: [], members: [headerless.rowMembers[0].members[0]] }
+    assert.equal(ovwDqSummary(headerless), undefined, 'Do not promote a new headerless subgroup as a program total')
+  }
 })
