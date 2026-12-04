@@ -2387,7 +2387,7 @@ function AppWorkspace({ previewSession, onStartPreview, previewBusy, initialPrev
   const [myWorkNavExpanded, setMyWorkNavExpanded] = useState(false)
   const [reportsNavExpanded, setReportsNavExpanded] = useState(false)
   const [selectedReportsPage, setSelectedReportsPage] = useState<ReportsPageKey>('reporting')
-  const [workspaceNavigationHidden, setWorkspaceNavigationHidden] = useState(false)
+  const workspaceDrawer = useRef<HTMLDialogElement>(null)
   const [impactClientReturn, setImpactClientReturn] = useState(false)
   const [selectedMyWorkPage, setSelectedMyWorkPage] = useState<MyWorkPageKey>('case-load')
   const [caseLoadRecords, setCaseLoadRecords] = useState<CaseLoadRecord[]>([])
@@ -10821,9 +10821,19 @@ useEffect(() => {
       </header>
 
       {view === 'home' ? (
-        <main className={`dashboard-shell${workspaceNavigationHidden ? ' dashboard-shell--nav-hidden' : ''}${selectedAppNav === 'reports' && selectedReportsPage === 'impact-management' ? ' dashboard-shell--impact' : ''}`}>
-          <button type="button" className="secondary workspace-nav-toggle" aria-controls="compass-workspace-navigation" aria-expanded={!workspaceNavigationHidden} onClick={() => setWorkspaceNavigationHidden((current) => !current)}>{workspaceNavigationHidden ? 'Show navigation' : 'Hide navigation'}</button>
-          <aside id="compass-workspace-navigation" className="dashboard-sidebar" hidden={workspaceNavigationHidden}>
+        <main className="dashboard-shell workspace-with-drawer">
+          <div className="workspace-nav-rail">
+            <button type="button" aria-label="Open workspace navigation" title="Open workspace navigation" aria-haspopup="dialog" aria-controls="compass-workspace-navigation" onClick={() => workspaceDrawer.current?.showModal()}>
+              <span aria-hidden="true">☰</span>
+            </button>
+          </div>
+          <dialog ref={workspaceDrawer} id="compass-workspace-navigation" className="workspace-nav-drawer" aria-label="Workspace navigation" onClick={event => {
+            if (event.target === event.currentTarget) event.currentTarget.close()
+          }}>
+            <nav aria-label="Workspace" onClick={event => {
+              if (event.target instanceof Element && event.target.closest('button.app-nav-item, button.hub-nav-dropdown-item')) workspaceDrawer.current?.close()
+            }}>
+            <button type="button" className="workspace-drawer-close" aria-label="Close workspace navigation" onClick={() => workspaceDrawer.current?.close()}>×</button>
             <section className="panel sidebar-panel app-nav-panel">
               <div className="sidebar-head">
                 <p className="eyebrow">Workspace</p>
@@ -11010,7 +11020,8 @@ useEffect(() => {
                 ) : null}
               </div>
             </section>
-          </aside>
+            </nav>
+          </dialog>
 
           <section className={`hub-main${selectedAppNav === 'reports' && selectedReportsPage === 'reporting' ? ' hub-main--reporting' : ''}`}>
             {selectedAppNav === 'home' ? <HomeMessages state={homeMessages} /> : selectedAppNav === 'reports' ? selectedReportsPage === 'reporting' ? (

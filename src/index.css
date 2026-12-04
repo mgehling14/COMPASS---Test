@@ -5056,3 +5056,26 @@ h5 {
 @media(max-width:760px){.impact-management [data-tooltip]:not([data-tooltip-suppressed=true]):is(:hover,:focus-visible)::after{position:fixed;left:1rem!important;right:1rem!important;top:auto;bottom:1rem;width:auto;max-width:none}.impact-management .impact-kpi:first-child{padding-top:calc(.75rem - 2px)}}
 
 .impact-filter-toolbar select,.impact-filter-toolbar .impact-staff-filter>summary,.impact-filter-toolbar .impact-report-actions button{min-height:42px}
+
+.dashboard-shell.workspace-with-drawer {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; gap: .65rem;
+}
+.workspace-nav-rail { position: sticky; top: .5rem; }
+.workspace-nav-rail button, .workspace-drawer-close {
+  width: 44px; height: 44px; padding: 0; border: 1px solid var(--line);
+  border-radius: 9px; background: var(--bg-panel); color: var(--text-main); font-size: 1.35rem; cursor: pointer;
+}
+.workspace-nav-drawer {
+  position: fixed; inset: 0 auto 0 0; margin: 0; padding: 0; border: 0;
+  width: min(22rem, 90vw); max-width: none; height: 100dvh; max-height: none;
+  background: var(--bg-panel); color: var(--text-main); overflow: auto;
+}
+.workspace-nav-drawer::backdrop { background: rgb(12 32 23 / 45%); }
+.workspace-nav-drawer nav { min-height: 100%; padding: .75rem; box-sizing: border-box; }
+.workspace-nav-drawer .sidebar-panel { border: 0; box-shadow: none; }
+.workspace-drawer-close { float: right; position: relative; }
+@media(max-width: 650px) {
+  .dashboard-shell.workspace-with-drawer { grid-template-columns: minmax(0, 1fr); }
+  .workspace-nav-rail { position: static; }
+}
+@media print { .workspace-nav-rail, .workspace-nav-drawer { display: none; } .dashboard-shell.workspace-with-drawer { display: block; } }
