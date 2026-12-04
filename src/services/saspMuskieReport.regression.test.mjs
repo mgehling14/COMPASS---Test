@@ -527,7 +527,7 @@ test('a Reporting user can choose the single SASP entry, run all three sections,
   assert.equal(dates.length, 2)
   dates[0].props.onChange({ target: { value: '2026-01-01' } }); dates[1].props.onChange({ target: { value: '2026-03-31' } })
   tree = render()
-  descendants(tree, 'button').find((button) => button.props.children === 'View Report').props.onClick()
+  descendants(tree, 'button').find((button) => button.props.children === 'Run report').props.onClick()
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0].ReportPeriodStart, '2026-01-01')

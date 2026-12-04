@@ -14,7 +14,7 @@ function load(name) {
   try { source = readFileSync(new URL('./reporting/' + name + '.ts', import.meta.url), 'utf8') } catch { source = readFileSync(new URL('./reporting/' + name + '.tsx', import.meta.url), 'utf8') }
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, {
     module, exports: module.exports, Date, Map, Set, WeakMap, Intl,
-    require(key) { if (key === 'react') return React; if (key === 'react/jsx-runtime') return JSX; if (key.startsWith('./')) return load(key.slice(2)); throw Error(key) },
+    require(key) { if (key === '../desDvReport') return { reportCsv: () => '' }; if (key === 'react') return React; if (key === 'react/jsx-runtime') return JSX; if (key.startsWith('./')) return load(key.slice(2)); throw Error(key) },
   })
   return module.exports
 }

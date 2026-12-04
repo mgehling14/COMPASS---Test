@@ -1,3 +1,4 @@
+import { downloadReportRows, reportFilename } from './downloadReportRows'
 import { reportDatasetLabel } from './reportLabels'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import catalogData from './legacyReportCatalog.json'
@@ -71,8 +72,13 @@ function defaults(): Record<string, unknown> {
   return { ReportPeriodStart: day(first), ReportPeriodEnd: day(last), ReportMonth: day(first).slice(0, 7), Fiscal_Year: now.getFullYear(), fiscal_year: now.getFullYear(), Quarter: 'Q1', Program_Name: 'DVSTOP' }
 }
 function download(content: string, name: string, type = 'text/csv;charset=utf-8') { const url = URL.createObjectURL(new Blob([content], { type })), link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
+const reportPreferences = new Map<string, Record<string, unknown>>()
+const recentReportIds: string[] = []
+const shortReportTitle = (title: string) => title.replace(/\s*\(v[\d.]+\)$/, '').replace('Quarterly Report', 'Quarterly').replace('Monthly Report', 'Monthly')
 export default function LegacyReportsPanel({ canView, canManage, recordAccess }: { canView: boolean; canManage: boolean; recordAccess?: (source: string) => ReportRecordAccess | undefined }) {
   const [selected, setSelected] = useState('')
+  const [reportSearch, setReportSearch] = useState('')
+  const [recent, setRecent] = useState(() => [...recentReportIds])
   const [companion, setCompanion] = useState<{ id: string; parentResult: LegacyReportResult; parentProgress: string; parentExpanded: boolean } | null>(null)
   const activeId = companion?.id ?? selected
   const [recordTarget, setRecordTarget] = useState<{ source: string; id: string } | null>(null)
@@ -102,6 +108,13 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
   const selectedPrograms: string[] = Array.isArray(parameters.Program_Name) ? parameters.Program_Name : []
   function choosePrograms(programs: string[]) { setParameters(current => ({ ...current, Program_Name: programs })); clear() }
   const selectionDisabled = busy || schemaBusy
+  const fieldErrors: Record<string, string> = {}
+  if (selected) for (const field of report.parameters) {
+    if (parameters[field.name] === '' || parameters[field.name] === undefined) fieldErrors[field.name] = 'Choose ' + (field.prompt || field.name).toLowerCase() + '.'
+  }
+  if (!quarterly && parameters.ReportPeriodStart && parameters.ReportPeriodEnd && String(parameters.ReportPeriodEnd) < String(parameters.ReportPeriodStart)) fieldErrors.ReportPeriodEnd = 'End date must be on or after start date.'
+  const exportPeriod = quarterly && selectedPeriod ? selectedPeriod.start + ' to ' + selectedPeriod.end : report.parameters.some(field => field.type === 'Month') ? String(parameters.ReportMonth || '') : report.parameters.some(field => field.name === 'fiscal_year') ? 'FY' + String(parameters.fiscal_year) : String(parameters.ReportPeriodStart || '') + ' to ' + String(parameters.ReportPeriodEnd || '')
+  useEffect(() => { if (selected) reportPreferences.set(selected, structuredClone(parameters)) }, [selected, parameters])
   useEffect(() => () => { request.current?.abort(); schemaRequest.current?.abort(); printRequest.current++ }, [])
   useEffect(() => { if (!canView) { request.current?.abort(); schemaRequest.current?.abort(); setResult(null); setCompanion(null); setRecordTarget(null); closePrintPreview() } }, [canView])
   useEffect(() => { if (!canManage) { schemaRequest.current?.abort(); setSchema(null); setMappings(structuredClone(DEFAULT_REPORT_MAPPINGS)); setNativeOptions(structuredClone(DEFAULT_NATIVE_DES_DV_OPTIONS)) } }, [canManage])
@@ -112,7 +125,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
   async function previewReport() {
     if (!result || !workspace.current) return
     const token = ++printRequest.current
-    const filename = `${report.id}-${result.generatedAt.slice(0, 10)}.pdf`
+    const filename = reportFilename(shortReportTitle(report.title), exportPeriod, '') + '.pdf'
     setPrintPreview({ blob: null, error: '', filename })
     try {
       const { default: View } = await import('./ReportPdfPreview')
@@ -128,7 +141,36 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
     }
   }
   function clear() { closePrintPreview(); setCompanion(null); setResult(null); setError(''); setProgress(''); setProgressPercent(undefined) }
-  function chooseReport(id: string) { const family = quarterlyFamily({ id }); setSelected(id); setParameters(current => ({ ...current, ...(family ? quarterlyDefaults(family) : defaults()) })); clear() }
+  function chooseReport(id: string) {
+    if (selected) reportPreferences.set(selected, structuredClone(parameters))
+    const family = quarterlyFamily({ id })
+    setSelected(id)
+    setParameters(reportPreferences.get(id) || { ...defaults(), ...(family ? quarterlyDefaults(family) : {}) })
+    if (id) {
+      const next = [id, ...recent.filter(value => value !== id)].slice(0, 4)
+      recentReportIds.splice(0, recentReportIds.length, ...next)
+      setRecent(next)
+    }
+    clear()
+  }
+  function previousPeriod() {
+    if (quarterly) {
+      const quarter = Number(String(parameters.Quarter).replace('Q', ''))
+      setParameters(current => ({ ...current, Quarter: 'Q' + (quarter === 1 ? 4 : quarter - 1), Fiscal_Year: Number(current.Fiscal_Year) - Number(quarter === 1) }))
+    } else if (report.parameters.some(field => field.type === 'Month')) {
+      const date = new Date(String(parameters.ReportMonth) + '-01T12:00:00')
+      date.setMonth(date.getMonth() - 1)
+      setParameters(current => ({ ...current, ReportMonth: date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') }))
+    } else if (report.parameters.some(field => field.name === 'fiscal_year')) {
+      setParameters(current => ({ ...current, fiscal_year: Number(current.fiscal_year) - 1 }))
+    } else {
+      const start = new Date(String(parameters.ReportPeriodStart) + 'T12:00:00')
+      const first = new Date(start.getFullYear(), start.getMonth() - 1, 1), last = new Date(start.getFullYear(), start.getMonth(), 0)
+      const day = (date: Date) => date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0')
+      setParameters(current => ({ ...current, ReportPeriodStart: day(first), ReportPeriodEnd: day(last) }))
+    }
+    clear()
+  }
   function changeField(field: string, value: string) { if (!canManage) return; setMappings((current) => ({ ...current, [mappingTable]: { ...current[mappingTable], fields: { ...current[mappingTable].fields, [field]: value } } })); clear() }
   async function inspectSchema() {
     if (!canView || !canManage || schemaBusy || busy) return
@@ -140,6 +182,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
     closePrintPreview()
     setCompanion({ id: check.id, parentResult: result, parentProgress: progress, parentExpanded: expandDetails })
     setExpandDetails(false)
+    setResult(null)
     void run(prepareNativeDesDvReport(check))
   }
   function backToReport() {
@@ -153,11 +196,12 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
   }
   async function run(target = report) {
     if (!canView || busy || schemaBusy) return
+    if (Object.keys(fieldErrors).length) { setError('Review the highlighted report options.'); return }
     if (quarterly && periodError) { setError(periodError); return }
     if (!quarterly && parameters.ReportPeriodStart && parameters.ReportPeriodEnd && String(parameters.ReportPeriodStart) > String(parameters.ReportPeriodEnd)) { setError('Report end must be on or after start.'); return }
     for (const field of target.parameters) if (parameters[field.name] === '' || parameters[field.name] === undefined) { setError(`${field.prompt} is required.`); return }
     const startedAt = Date.now()
-    const controller = new AbortController(); request.current = controller; setBusy(true); setError(''); setResult(null); setProgress('Preparing report'); setProgressPercent(undefined)
+    const controller = new AbortController(); request.current = controller; setBusy(true); setError(''); setProgress('Preparing report'); setProgressPercent(undefined)
     const onProgress = (message: string, percent?: number) => { setProgress(message); if (percent !== undefined) setProgressPercent(value => Math.max(value ?? 0, Math.min(99, percent))) }
     try {
       const current = quarterly ? await runQuarterlyReport(report, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress) : sasp
@@ -166,9 +210,10 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
         : desBos ? await runDesBosReport(report, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress)
         : await runLegacyReport(target, catalog, parameters, canManage ? mappings : DEFAULT_REPORT_MAPPINGS, controller.signal, onProgress, canManage ? nativeOptions : DEFAULT_NATIVE_DES_DV_OPTIONS)
       controller.signal.throwIfAborted(); setResult(current)
-      const ready = target.datasets.filter((dataset) => current.datasets[dataset.name] && !current.datasets[dataset.name].unavailable).length
-      setProgress(quarterly ? `Report ready in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds. Review data availability and calculation notes before submission.` : `Finished in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds. ${ready} available dataset(s), ${target.datasets.length - ready} unavailable. Review limitations before using the report.`)
-    } catch (failure) { if (controller.signal.aborted) setProgress('Cancelled; no partial report retained.'); else setError(String((failure as Error)?.message || failure)) } finally { if (request.current === controller) { request.current = null; setBusy(false) } }
+      const missing = Object.values(current.datasets).filter(dataset => dataset.unavailable).length
+      setProgress(`Report ready in ${((Date.now() - startedAt) / 1000).toFixed(1)} seconds.${missing ? ' Some sections need attention. Open data availability for details.' : ' Review data quality before submission.'}`)
+
+    } catch (failure) { if (controller.signal.aborted) setProgress(result ? 'Update cancelled. Showing the previous completed report.' : 'Report cancelled.'); else setError(String((failure as Error)?.message || failure)) } finally { if (request.current === controller) { request.current = null; setBusy(false) } }
   }
   if (!canView) {
     return (
@@ -183,19 +228,22 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
   return (
     <article className="reporting-workspace" ref={workspace}>
       <nav className="reporting-navigation" aria-label="Report selection">
+        <label className="reporting-report-search">Find a report<input type="search" value={reportSearch} placeholder="Search reports" disabled={selectionDisabled} onChange={event => setReportSearch(event.target.value)} /></label>
         <label className="reporting-report-selector">
           Report
           <select value={selected} disabled={selectionDisabled} onChange={event => chooseReport(event.target.value)}>
             <option value="">Select a report</option>
-            {choices.map(entry => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
+            {choices.filter(entry => entry.id === selected || entry.title.toLowerCase().includes(reportSearch.trim().toLowerCase())).map(entry => <option key={entry.id} value={entry.id}>{shortReportTitle(entry.title)}</option>)}
           </select>
         </label>
+        {!!recent.length && <div className="reporting-recents"><span>Recent</span>{recent.map(id => { const entry = choices.find(item => item.id === id); return entry ? <button key={id} type="button" className="secondary" disabled={selectionDisabled} onClick={() => chooseReport(id)}>{shortReportTitle(entry.title)}</button> : null })}</div>}
       </nav>
 
       {selected ? <div className="reporting-content">
         {companion && <button type="button" className="secondary reporting-back" disabled={selectionDisabled} onClick={backToReport}>{`Back to ${catalog.reports.find(entry => entry.id === selected)?.title}`}</button>}
         <header className="reporting-heading">
-          <h2>{family?.title ?? report.title}</h2>
+          <h2>{family?.title ?? shortReportTitle(report.title)}</h2>
+          {/\(v[\d.]+\)/.test(report.title) && <p className="reporting-version">Version {report.title.match(/\(v([\d.]+)\)/)?.[1]}</p>}
           {family ? <p>{family.description}</p> : null}
         </header>
 
@@ -219,14 +267,14 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
                 </details>
               </div>
             ) : (
-              <label key={field.name}>
+              <label key={field.name} className={fieldErrors[field.name] ? 'reporting-field-error' : undefined}>
                 {field.prompt || field.name}
                 {field.name.toLowerCase() === 'fiscal_year' ? (
-                  <select value={String(parameters[field.name] ?? '')} onChange={event => { setParameters(current => ({ ...current, [field.name]: Number(event.target.value) })); clear() }}>
+                  <select aria-invalid={!!fieldErrors[field.name]} aria-describedby={fieldErrors[field.name] ? 'report-error-' + field.name : undefined} value={String(parameters[field.name] ?? '')} onChange={event => { setParameters(current => ({ ...current, [field.name]: Number(event.target.value) })); clear() }}>
                     {fiscalYears.map(year => <option key={year} value={year}>FY{year}</option>)}
                   </select>
                 ) : field.values.length ? (
-                  <select
+                  <select aria-invalid={!!fieldErrors[field.name]} aria-describedby={fieldErrors[field.name] ? 'report-error-' + field.name : undefined}
                     value={String(parameters[field.name] ?? '')}
                     onChange={event => { setParameters(current => ({ ...current, [field.name]: event.target.value })); clear() }}
                   >
@@ -237,12 +285,13 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
                     ))}
                   </select>
                 ) : (
-                  <input
+                  <input aria-invalid={!!fieldErrors[field.name]} aria-describedby={fieldErrors[field.name] ? 'report-error-' + field.name : undefined}
                     type={field.type === 'Month' ? 'month' : field.type === 'DateTime' ? 'date' : field.type === 'Integer' ? 'number' : 'text'}
                     value={String(parameters[field.name] ?? '')}
                     onChange={event => { setParameters(current => ({ ...current, [field.name]: field.type === 'Integer' ? Number(event.target.value) : event.target.value })); clear() }}
                   />
                 )}
+                {fieldErrors[field.name] && <span id={'report-error-' + field.name} className="error">{fieldErrors[field.name]}</span>}
               </label>
             ))}
           </fieldset>
@@ -260,19 +309,28 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
 
           <div className="reporting-actions">
             <button type="button" className="primary" disabled={selectionDisabled || (quarterly === 'program-metrics' && !selectedPrograms.length)} onClick={() => void run()}>
-              {quarterly ? 'Run report' : 'View Report'}
+              Run report
             </button>
+            <button type="button" className="secondary" disabled={selectionDisabled || !!companion || !!periodError || !!Object.keys(fieldErrors).length} onClick={previousPeriod}>{quarterly ? 'Previous quarter' : report.parameters.some(field => field.name === 'fiscal_year') ? 'Previous fiscal year' : 'Previous month'}</button>
             {busy ? <button type="button" className="secondary" onClick={() => request.current?.abort()}>Cancel</button> : null}
-            {result && !quarterly ? <button type="button" className="secondary" onClick={previewReport}>Print report</button> : null}
+
           </div>
         </div>
 
         {busy ? <div className="reporting-progress" role="status">
-          <div className="reporting-progress-label"><strong>Preparing your report</strong><span>{progress.startsWith('Calculat') ? 'Calculating totals' : progress.startsWith('Verif') ? 'Checking report sources' : 'Retrieving records'}</span></div>
+          <div className="reporting-progress-label"><strong>{result ? 'Updating report' : 'Preparing your report'}</strong><span>{progress.startsWith('Calculat') ? 'Calculating totals' : progress.startsWith('Verif') ? 'Checking report sources' : 'Retrieving records'}</span></div>
           <progress max={100} value={progressPercent} aria-label="Report progress" />
         </div> : <p className="reporting-status" role="status">{progress}</p>}
         {error ? <p className="error" role="alert">{error}</p> : null}
 
+        {result && !quarterly && <div className="reporting-result-actions legacy-report-actions">
+          <button type="button" className="secondary" disabled={busy} onClick={previewReport}>Print report</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => {
+            const rows = Object.entries(result.datasets).flatMap(([name, dataset]) => (dataset.rows || []).map(row => ({ Section: reportDatasetLabel(name), ...row })))
+            downloadReportRows(rows, reportFilename(shortReportTitle(report.title), exportPeriod, 'Report'), result.displayIds)
+          }}>Export report CSV</button>
+        </div>}
+        {result && busy && <p className="hint">Showing the previous completed result while this report updates.</p>}
         {result && !companion && companionIds[selected] && (
           <section className="reporting-companions" aria-label="Data quality checks">
             <h3>Data quality checks</h3>
@@ -305,7 +363,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
                           const value = row[field]
                           return typeof value === 'string' && result.displayIds[value] ? result.displayIds[value] : value === null || value === undefined ? '' : String(value)
                         }))])
-                        download(csv, `${report.title}-${reportDatasetLabel(name)}.csv`)
+                        download(csv, reportFilename(shortReportTitle(report.title), exportPeriod, reportDatasetLabel(name)) + '.csv')
                       }}>Download Full Dataset</button>
                     </>
                   )}
@@ -317,7 +375,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
                 : desBos ? <DesBosReportView onOpenRecord={onOpenRecord} report={report} result={result} parameters={parameters} />
                   : <LegacyReportView onOpenRecord={onOpenRecord} report={report} parameters={parameters} result={result} expandDetails={expandDetails} />}
           </>
-        ) : quarterly && !busy && !error ? (
+        ) : !busy && !error ? (
           <div className="reporting-empty"><p>Choose a period, then run the report to see the results.</p></div>
         ) : null}
 

@@ -1,34 +1,20 @@
-import { useRef } from 'react'
+import { restoreReportColumnWidth, setReportColumnWidth } from './reportTableWidths'
+import { useEffect, useRef } from 'react'
 
 export default function ColumnResizeHandle() {
   const drag = useRef<{ x: number; width: number } | null>(null)
-  const original = useRef(new Map<HTMLElement, string>())
+  const handleRef = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const cell = handleRef.current?.closest('th,td') as HTMLTableCellElement | null
+    const table = cell?.closest('table')
+    if (cell && table) restoreReportColumnWidth(table, cell.cellIndex)
+  })
   function resize(handle: HTMLElement, width?: number) {
     const cell = handle.closest('th,td') as HTMLTableCellElement | null
     const table = cell?.closest('table')
-    if (!cell || !table || cell.colSpan !== 1) return
-    const index = cell.cellIndex
-    // Grouped report cells can span columns. Resize only aligned cells.
-    for (const row of Array.from(table.rows)) {
-      const cells = Array.from(row.cells)
-      if (cells.some(entry => entry.colSpan !== 1)) continue
-      const target = cells[index]
-      if (!target) continue
-      if (!original.current.has(target)) original.current.set(target, target.style.cssText)
-      if (width === undefined) {
-        const saved = original.current.get(target)
-        if (saved !== undefined) target.style.cssText = saved
-      } else {
-        const size = Math.round(Math.max(72, Math.min(720, width))) + 'px'
-        target.style.width = size
-        target.style.minWidth = size
-        target.style.maxWidth = size
-        target.style.overflowWrap = 'anywhere'
-        target.style.whiteSpace = 'normal'
-      }
-    }
+    if (cell && table && cell.colSpan === 1) setReportColumnWidth(table, cell.cellIndex, width)
   }
-  return <span className="report-column-resize" role="button" tabIndex={0}
+  return <span ref={handleRef} className="report-column-resize" role="button" tabIndex={0}
     aria-label="Resize column. Arrow keys adjust width. Enter restores default."
     title="Drag to resize. Double-click to restore default width."
     onClick={event => event.stopPropagation()}

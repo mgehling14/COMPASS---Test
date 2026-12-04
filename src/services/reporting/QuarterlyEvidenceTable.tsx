@@ -1,3 +1,6 @@
+import { downloadReportRows, reportFilename } from './downloadReportRows'
+import ReportTableTools from './ReportTableTools'
+import { reportColumnLabel } from './reportColumnLabels'
 import ColumnResizeHandle from './ColumnResizeHandle'
 import { compareReportRecords } from './reportRecordCompare'
 import { useMemo, useState } from 'react'
@@ -30,6 +33,7 @@ export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
   const [page, setPage] = useState(0)
   const [sort, setSort] = useState<{ key: string; ascending: boolean } | null>(null)
   const [search, setSearch] = useState('')
+  const [hiddenColumns, setHiddenColumns] = useState<string[]>([])
   const searchable = useMemo(() => detail.rows.map(row => ({
     row,
     text: Object.values({ ...result.recordContext?.(row), ...row })
@@ -46,23 +50,31 @@ export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
       .sort((a, b) => compareReportRecords(a.value, b.value) * (sort.ascending ? 1 : -1)).map(item => item.row)
   }, [rows, sort, result])
   const visible = ordered.slice(page * pageSize, (page + 1) * pageSize).map(contextual)
-  const fields = columns.filter(c => ['ClientRecordID', 'Program', 'SourceRecordID', 'QualifyingDate', 'Contribution'].includes(c.key) || (result.recordContext && ['ClientName', 'DateOfBirth', 'ProgramStart', 'ProgramEnd'].includes(c.key)) || detail.rows.some(r => r[c.key] != null && r[c.key] !== ''))
+  const availableFields = columns.filter(c => ['ClientRecordID', 'Program', 'SourceRecordID', 'QualifyingDate', 'Contribution'].includes(c.key) || (result.recordContext && ['ClientName', 'DateOfBirth', 'ProgramStart', 'ProgramEnd'].includes(c.key)) || detail.rows.some(r => r[c.key] != null && r[c.key] !== ''))
+  const fields = availableFields.filter(column => !hiddenColumns.includes(column.key))
   if (!detail.rows.length) return <p>No contributing records in this period.</p>
   return <>
     <label className="report-record-search">Find a record
       <input type="search" value={search} placeholder="Client, program, record ID or date" onChange={event => { setSearch(event.target.value); setPage(0) }} />
     </label>
+    <div className="report-record-actions">
+      {search && <button type="button" className="secondary" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
+      <button type="button" className="secondary" disabled={!rows.length} onClick={() => downloadReportRows(rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'Filtered rows'), result.displayIds)}>Download filtered rows</button>
+      <details className="report-column-chooser"><summary>Columns ({fields.length})</summary><div>{availableFields.map(column => <label key={column.key}><input type="checkbox" checked={!hiddenColumns.includes(column.key)} disabled={fields.length === 1 && fields[0].key === column.key} onChange={event => setHiddenColumns(current => event.target.checked ? current.filter(key => key !== column.key) : [...current, column.key])} />{reportColumnLabel(column.label)}</label>)}</div></details>
+    </div>
+    <p className="hint" role="status">{rows.length.toLocaleString()} matching records of {detail.rows.length.toLocaleString()} total</p>
     {!rows.length && <p role="status">No records match your search.</p>}
     <div className="quarterly-pager"><span>Rows {rows.length ? page * pageSize + 1 : 0}–{Math.min((page + 1) * pageSize, rows.length)} of {rows.length.toLocaleString()}</span>
       {rows.length > pageSize && <><button type="button" className="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous page</button>
         <button type="button" className="secondary" disabled={(page + 1) * pageSize >= rows.length} onClick={() => setPage(page + 1)}>Next page</button></>}
     </div>
+    <ReportTableTools />
     <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(c => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.ascending ? 'ascending' : 'descending') : 'none'}>
-      <button type="button" onClick={() => { setSort({ key: c.key, ascending: sort?.key === c.key ? !sort.ascending : true }); setPage(0) }}>{c.label} <span aria-hidden="true">{sort?.key === c.key ? (sort.ascending ? '↑' : '↓') : '↕'}</span></button><ColumnResizeHandle />
+      <button type="button" onClick={() => { setSort({ key: c.key, ascending: sort?.key === c.key ? !sort.ascending : true }); setPage(0) }}>{reportColumnLabel(c.label)} <span aria-hidden="true">{sort?.key === c.key ? (sort.ascending ? '↑' : '↓') : '↕'}</span></button><ColumnResizeHandle />
     </th>)}</tr></thead><tbody>{visible.map((r, i) => <tr key={i}>{fields.map(c => {
       const value = r[c.key], target = c.target?.(r)
       const label = value == null || value === '' ? '—' : typeof value === 'number' ? value.toLocaleString('en-US', { maximumFractionDigits: 4 }) : reportDateDisplay(value)
-      return <td key={c.key}>{onOpenRecord && target?.id && target.source && label !== '—'
+      return <td key={c.key} className={typeof value === 'number' ? 'report-number' : undefined}>{onOpenRecord && target?.id && target.source && label !== '—'
         ? <button type="button" className="impact-roster-record-link" title={`Open ${label} in Compass`} onClick={() => onOpenRecord(target.source, target.id)}>{label}</button> : label}</td>
     })}</tr>)}</tbody></table></div>
   </>

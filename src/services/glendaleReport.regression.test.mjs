@@ -322,7 +322,7 @@ test('approved Glendale release supports Reporting users with default mappings b
   assert.equal(descendants(tree, 'summary').some((summary) => /IT Admin/.test(String(summary.props.children))), false)
   const dates = descendants(tree, 'input').filter((input) => input.props.type === 'date')
   dates[0].props.onChange({ target: { value: '2026-07-01' } }); dates[1].props.onChange({ target: { value: '2026-07-31' } })
-  tree = render(); descendants(tree, 'button').find((button) => button.props.children === 'View Report').props.onClick()
+  tree = render(); descendants(tree, 'button').find((button) => button.props.children === 'Run report').props.onClick()
   await new Promise((resolve) => setTimeout(resolve, 0)); tree = render()
   assert.equal(calls.length, 1)
   assert.equal(calls[0][1].HouseholdHistory.alias, 'cmps_householdhistories')

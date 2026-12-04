@@ -35,6 +35,7 @@ function panel(native = true) {
   let firstState = true
   const Component = compile(panelSource, {
     react: { ...React, useState(initial) { const value = firstState && initial === '' ? catalog.reports[0].id : initial; firstState = false; return React.useState(value) } }, 'react/jsx-runtime': jsx,
+    './downloadReportRows': { downloadReportRows() {}, reportFilename: (...parts) => parts.filter(Boolean).join(' - ') },
     './reportLabels': compile(readFileSync(new URL('./reporting/reportLabels.ts', import.meta.url), 'utf8')),
     './legacyReportCatalog.json': { default: catalog },
     './reportMappings': { DEFAULT_REPORT_MAPPINGS: defaultMappings, legacyLabel: (value) => value },
@@ -67,7 +68,7 @@ test('Reporting users can select and run reports, but only admins see mapping/co
     const Component = panel(native)
     const reader = renderToStaticMarkup(React.createElement(Component, { canView: true, canManage: false }))
     assert.match(reader, /aria-label="Report parameters"/)
-    assert.match(reader, /View Report/)
+    assert.match(reader, /Run report/)
     assert.match(reader, /<article class="reporting-workspace">/)
     assert.match(reader, /aria-label="Report selection"/)
     assert.match(reader, /class="reporting-report-selector"/)
@@ -79,7 +80,7 @@ test('Reporting users can select and run reports, but only admins see mapping/co
     assert.doesNotMatch(admin, /if \(!canView\) return|Reports require the Reporting or IT Admin role/)
     if (native) assert.match(admin, /Native DES DV Counting Setup/)
     const denied = renderToStaticMarkup(React.createElement(Component, { canView: false, canManage: false }))
-    assert.doesNotMatch(denied, /aria-label="Report parameters"|View Report/)
+    assert.doesNotMatch(denied, /aria-label="Report parameters"|Run report/)
   }
 })
 
@@ -101,7 +102,7 @@ test('report execution checks view permission and uses default mappings/options 
   for (const canView of [true, false]) {
     let calls = 0
     const sandbox = {
-      canView, canManage: false, quarterly: null, periodError: '', sasp: false, glendale: false, desBos: false, busy: false, schemaBusy: false, parameters: {}, report: { parameters: [], datasets: [] }, catalog,
+      canView, canManage: false, fieldErrors: {}, result: null, quarterly: null, periodError: '', sasp: false, glendale: false, desBos: false, busy: false, schemaBusy: false, parameters: {}, report: { parameters: [], datasets: [] }, catalog,
       mappings: { unsafe: true }, nativeOptions: { unsafe: true }, DEFAULT_REPORT_MAPPINGS: defaultMappings, DEFAULT_NATIVE_DES_DV_OPTIONS: defaultOptions,
       request: { current: null }, AbortController,
       setBusy() {}, setError() {}, setResult() {}, setProgress() {}, setProgressPercent() {},

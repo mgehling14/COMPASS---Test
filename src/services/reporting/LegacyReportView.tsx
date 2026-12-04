@@ -1,3 +1,5 @@
+import ReportTableTools from './ReportTableTools'
+import { reportColumnLabel } from './reportColumnLabels'
 import ColumnResizeHandle from './ColumnResizeHandle'
 import { reportDatasetLabel } from './reportLabels'
 import { reportDateDisplay } from './reportDateDisplay'
@@ -10,6 +12,7 @@ import type { ExpressionContext, LegacyReport, LegacyReportResult, ReportItem, R
 import { reportRecordTarget } from './reportRecordTarget'
 import ReportRowsDialog, { type OpenReportRecord, type ReportRows } from './ReportRowsDialog'
 
+const HeaderText = createContext(false)
 const PrintAllPages = createContext(false)
 const InspectRows = createContext<{ inspect: (data: ReportRows) => void; openRecord?: OpenReportRecord } | null>(null)
 
@@ -21,6 +24,7 @@ class ReportSectionBoundary extends Component<{ children: ReactNode; label: stri
 
 function ItemText({ item, context, result }: { item: TextItem; context: ExpressionContext; result: LegacyReportResult }) {
   const actions = useContext(InspectRows)
+  const headerText = useContext(HeaderText)
   const { displayIds } = result
   if (item.hidden && evaluateRdl(item.hidden.startsWith('=') ? item.hidden : item.hidden === 'true' ? '=True' : '=False', context)) return null
   return <div style={style(item.style, context)}>{item.paragraphs.map((paragraph, index) => <div key={index}>{paragraph.map((run, position) => {
@@ -35,7 +39,7 @@ function ItemText({ item, context, result }: { item: TextItem; context: Expressi
         actions.inspect({ title: 'Calculation details · ' + displayed, grain: 'calculation', rows: result.expandCalculationRows?.(rows, run.value) ?? rows })
       }}>{displayed}</button>
     }
-    return <span key={position} style={style(run.style, context)}>{displayed}</span>
+    return <span key={position} style={style(run.style, context)}>{headerText ? reportColumnLabel(displayed) : displayed}</span>
   })}</div>)}</div>
 }
 function style(values: ReportStyle, context: ExpressionContext): React.CSSProperties {
@@ -69,10 +73,10 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
       cell.items.some(item => item.kind === 'text' && item.paragraphs.some(runs => runs.some(run => run.value.trim())))).length > 1) : undefined
     const printHeaders = labelRow && ['Group', ...axes.columns.map(column => (labelRow[column.index]?.items || []).map(item =>
       item.kind === 'text' ? item.paragraphs.map(runs => runs.map(run => run.value).join('')).join(' ') : '').join(' ').trim())]
-    return <section className="legacy-report-section"><div className="legacy-report-scroll" role="region" aria-label={reportDatasetLabel(table.dataset)} tabIndex={0}><table style={style(table.style, context)}>
+    return <section className="legacy-report-section"><ReportTableTools /><div className="legacy-report-scroll" role="region" aria-label={reportDatasetLabel(table.dataset)} tabIndex={0}><table style={style(table.style, context)}>
       <caption className="legacy-report-section-name">{reportDatasetLabel(table.dataset)}</caption>
-      {printHeaders && <thead hidden><tr>{printHeaders.map((label, i) => <th scope="col" key={i}>{label}<ColumnResizeHandle /></th>)}</tr></thead>}
-      {hasColumnHeaders ? <thead><tr>{hasRowHeaders ? <th scope="col">Group</th> : null}{axes.columns.map((column, index) => <th scope="col" key={index}>{column.headers.map((header, position) => <ReportItems key={position} items={header.member.header} context={header.context} result={result} />)}<ColumnResizeHandle /></th>)}</tr></thead> : null}
+      {printHeaders && <thead hidden><tr>{printHeaders.map((label, i) => <th scope="col" key={i}>{reportColumnLabel(label)}</th>)}</tr></thead>}
+      {hasColumnHeaders ? <thead><tr>{hasRowHeaders ? <th scope="col">Group</th> : null}{axes.columns.map((column, index) => <th scope="col" key={index}>{column.headers.map((header, position) => <HeaderText.Provider key={position} value={true}><ReportItems items={header.member.header} context={header.context} result={result} /></HeaderText.Provider>)}<ColumnResizeHandle /></th>)}</tr></thead> : null}
       <tbody>{(printAllPages ? axes.rows : axes.rows.slice(currentPage * 500, currentPage * 500 + 500)).map((row, rowPosition) => {
         let skip = 0
         return <tr key={rowPosition} data-report-labels={(!hasRowHeaders && labelRows[row.index]) || undefined}>{hasRowHeaders ? <th scope="row">{row.headers.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}</th> : null}{axes.columns.map((column, columnPosition) => {
@@ -81,7 +85,7 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
           if (!cell) throw new Error('RDL body and group hierarchy do not align.')
           skip = cell.colSpan - 1
           const current = intersectReportCell(row, column, axes.context)
-          return <td key={columnPosition} colSpan={cell.colSpan} rowSpan={cell.rowSpan}><ReportItems items={cell.items} context={current} result={result} />{labelRows[row.index] && cell.colSpan === 1 ? <ColumnResizeHandle /> : null}</td>
+          return <td key={columnPosition} colSpan={cell.colSpan} rowSpan={cell.rowSpan}><HeaderText.Provider value={labelRows[row.index]}><ReportItems items={cell.items} context={current} result={result} /></HeaderText.Provider>{labelRows[row.index] && cell.colSpan === 1 ? <ColumnResizeHandle /> : null}</td>
         })}</tr>
       })}</tbody>
     </table></div>{!axes.rows.length ? <p className="hint">No matching detail rows for this section.</p> : null}{!printAllPages && axes.rows.length > 500 ? <><div className="legacy-report-actions"><button type="button" className="secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous detail page</button><span>Page {currentPage + 1} of {pageCount} • {axes.rows.length.toLocaleString()} grouped/detail rows</span><button type="button" className="secondary" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next detail page</button></div><p className="legacy-report-unavailable">Aggregates use all records; detail pages show 500 rows at a time. Download the full dataset for the complete detail list. The report PDF includes all pages of these rows.</p></> : null}</section>

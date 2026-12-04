@@ -73,7 +73,12 @@ export async function generateReportPdf(input: ReportPdfInput): Promise<Blob> {
     const paragraphs = section.paragraphs || []
     const headingHeight = lineHeight(section.title, 14, true, 19) + (section.title ? 5 : 0)
     const introHeight = headingHeight + paragraphs.reduce((sum, value) => sum + lineHeight(value, 9.5, false, 14) + 4, 0)
+    let bookmarked = false
     function introduction() {
+      if (!bookmarked && section.title) {
+        pdf.outline.add(null, section.title, { pageNumber: pdf.getCurrentPageInfo().pageNumber })
+        bookmarked = true
+      }
       paragraph(section.title, 14, true, green, 19)
       if (section.title) y += 5
       for (const value of paragraphs) {

@@ -1,3 +1,7 @@
+import { reportCountingUnit } from './reportCountingUnit'
+import { downloadReportRows, reportFilename } from './downloadReportRows'
+import ReportTableTools from './ReportTableTools'
+import { reportColumnLabel } from './reportColumnLabels'
 import ColumnResizeHandle from './ColumnResizeHandle'
 import { compareReportRecords } from './reportRecordCompare'
 import { reportRecordTarget } from './reportRecordTarget'
@@ -12,7 +16,7 @@ const labels: Record<string, string> = {
   T2_RecordID: 'Source record', voca_ID: 'VOCA form', Program_Name: 'Program name', ServiceStartDate: 'Program start date',
   ServiceEndDate: 'Program end date', DateofService: 'Service date', first_name: 'First name', last_name: 'Last name', dob: 'Client DOB',
 }
-const heading = (field: string) => labels[field] || field.replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase())
+const heading = (field: string) => reportColumnLabel(labels[field] || field)
 
 export default function ReportRowsDialog({ data, displayIds, recordSources, openRecord, close }: {
   data: ReportRows; displayIds: Record<string, string>; recordSources?: Record<string, string>; openRecord?: OpenReportRecord; close: () => void
@@ -29,7 +33,7 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
   }, [])
   const allFields = useMemo(() => (data.columns || [...new Set(data.rows.flatMap(Object.keys))]).filter(key => !key.startsWith('__')), [data])
   const preferred = ['Client ID', 'First name', 'Last name', 'Client name', 'Client DOB', 'Program name', 'Program', 'Enrollment ID', 'Program start date', 'Program end date', 'Service date', 'Service ID', 'Source record']
-  const compact = [...preferred.flatMap(label => allFields.filter(field => heading(field) === label)), ...allFields]
+  const compact = [...preferred.flatMap(label => allFields.filter(field => heading(field) === reportColumnLabel(label))), ...allFields]
   const fields = expanded || data.columns || allFields.length <= 12 ? allFields : [...new Set(compact)].slice(0, 12)
   const rows = useMemo(() => {
     const query = search.trim().toLocaleLowerCase()
@@ -43,19 +47,27 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
   }, [sort, data, displayIds, search])
   return <dialog ref={dialog} onCancel={close} className="report-record-dialog" aria-labelledby="report-rows-heading">
     <header><h2 id="report-rows-heading">{data.title}</h2><button type="button" className="secondary" onClick={close}>Close</button></header>
+    <p className="hint">{reportCountingUnit(data.title)}</p>
     {data.grain === 'calculation' && <p className="hint">These are the dataset rows used by this report formula. A record ID opens its Compass record. Some historical queries return a subtotal without its individual record IDs. Multiple rows can support one distinct count.</p>}
     <label className="report-record-search">Find a record
       <input type="search" value={search} placeholder="Client, program, record ID or date" onChange={event => { setSearch(event.target.value); setPage(0) }} />
     </label>
+    <div className="report-record-actions">
+      {search && <button type="button" className="secondary" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
+      <button type="button" className="secondary" disabled={!rows.length} onClick={() => downloadReportRows(rows, reportFilename(data.title, '', 'Filtered rows'), displayIds)}>Download filtered rows</button>
+      <button type="button" className="secondary" disabled={!data.rows.length} onClick={() => downloadReportRows(data.rows, reportFilename(data.title, '', 'All rows'), displayIds)}>Download all rows</button>
+    </div>
+    <p className="hint" role="status">{rows.length.toLocaleString()} matching records of {data.rows.length.toLocaleString()} total</p>
     <p>{rows.length ? `Rows ${page * 50 + 1}–${Math.min((page + 1) * 50, rows.length)} of ${rows.length.toLocaleString()}` : search ? 'No records match your search.' : 'No contributing records.'}</p>
     {!data.columns && allFields.length > 12 && <button type="button" className="secondary" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? 'Show key columns' : `Show all ${allFields.length} columns`}</button>}
+    <ReportTableTools />
     {rows.length > 0 && <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(field => <th key={field} scope="col" aria-sort={sort?.key === field ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => { setSort({ key: field, asc: sort?.key === field ? !sort.asc : true }); setPage(0) }}>{heading(field)} <span aria-hidden="true">{sort?.key === field ? (sort.asc ? '↑' : '↓') : '↕'}</span></button><ColumnResizeHandle /></th>)}</tr></thead>
       <tbody>{rows.slice(page * 50, (page + 1) * 50).map((row, index) => <tr key={index}>{fields.map(field => {
         const value = String(row[field] ?? '')
         const label = displayIds[value.toLowerCase()] || reportDateDisplay(value) || '—'
         const target = reportRecordTarget(field, value, recordSources)
-        return <td key={field}>{target && openRecord ? <button type="button" className="impact-roster-record-link" onClick={() => openRecord(target.source, target.id)}>{label}</button> : label}</td>
+        return <td key={field} className={typeof row[field] === 'number' ? 'report-number' : undefined}>{target && openRecord ? <button type="button" className="impact-roster-record-link" onClick={() => openRecord(target.source, target.id)}>{label}</button> : label}</td>
       })}</tr>)}</tbody></table></div>}
     {rows.length > 50 && <footer><button type="button" className="secondary" disabled={!page} onClick={() => setPage(page - 1)}>Previous</button> Page {page + 1} of {Math.ceil(rows.length / 50)} <button type="button" className="secondary" disabled={(page + 1) * 50 >= rows.length} onClick={() => setPage(page + 1)}>Next</button></footer>}
   </dialog>

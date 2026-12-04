@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import LegacyReportView from './LegacyReportView'
+import { reportColumnLabel } from './reportColumnLabels'
 import { reportDateDisplay } from './reportDateDisplay'
 import type { LegacyReport, LegacyReportResult } from './reportTypes'
 import type { QuarterlyReportResult } from './quarterlyTypes'
@@ -24,7 +25,7 @@ function quarterlySections(result: QuarterlyReportResult): ReportPdfSection[] {
     if (section.unavailable) block.paragraphs!.push('Unavailable: ' + section.unavailable)
     else if (!section.rows.length) block.paragraphs!.push('No eligible records in this period.')
     else {
-      block.headers = section.columns.map(c => c.label)
+      block.headers = section.columns.map(c => reportColumnLabel(c.label))
       block.rows = section.rows.map(row => section.columns.map(c => {
         const value = row[c.key]
         if (value == null || value === '') return '—'
@@ -76,7 +77,7 @@ function renderedSections(output: HTMLElement, title: string): ReportPdfSection[
     current.paragraphs.push(value)
   }
   function visit(el: Element) {
-    if (el.matches('dialog, [hidden], [aria-hidden="true"], .legacy-report-actions, [role="alert"].error')) return
+    if (el.matches('dialog, [hidden], [aria-hidden="true"], .legacy-report-actions, .report-table-tools, .report-column-resize, [role="alert"].error')) return
     if (/^H[1-6]$/.test(el.tagName)) {
       const heading = text(el)
       if (heading && heading !== title) finish(heading)

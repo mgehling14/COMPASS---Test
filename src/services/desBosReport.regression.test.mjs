@@ -154,7 +154,7 @@ test('each report view matches its supplied exhibit heading and column layout', 
   const exhibitA = renderToStaticMarkup(React.createElement(View, { report: plan.DES_BOS_EXHIBIT_A_REPORT, result: f.exhibitA(), parameters: { ReportMonth: '2026-09' } }))
   const exhibitD = renderToStaticMarkup(React.createElement(View, { report: plan.DES_BOS_EXHIBIT_D_REPORT, result: f.exhibitD(), parameters: { ReportMonth: '2026-08' } }))
   assert.match(exhibitA, /Exhibit A/) ; assert.match(exhibitA, /Unable to Serve Summary/) ; assert.match(exhibitA, /September 2026/) ; assert.match(exhibitA, /# of Households Unable to Serve:/)
-  assert.match(exhibitD, /Exhibit D/) ; assert.match(exhibitD, /Mainstream Service Referral Log/) ; assert.match(exhibitD, /Type of Service/) ; assert.doesNotMatch(exhibitD, /Submitted on Apricot/)
+  assert.match(exhibitD, /Exhibit D/) ; assert.match(exhibitD, /Mainstream Service Referral Log/) ; assert.match(exhibitD, /Type Of Service/) ; assert.doesNotMatch(exhibitD, /Submitted on Apricot/)
 })
 
 test('both reports are wired only into CMS Sandbox and use current exact Dataverse columns', () => {

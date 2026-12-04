@@ -17,7 +17,7 @@ function load(file) {
   let source
   try { source = readFileSync(new URL('./reporting/' + file + '.ts', import.meta.url), 'utf8') } catch { source = readFileSync(new URL('./reporting/' + file + '.tsx', import.meta.url), 'utf8') }
   const module = { exports: {} }
-  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, { module, exports: module.exports, console, Date, Map, Set, WeakMap, Intl, AbortController, setTimeout, require(name) { if (name === 'react') return React; if (name === 'react/jsx-runtime') return jsxRuntime; if (name.startsWith('./')) return load(name.slice(2)); throw Error(name) } })
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, { module, exports: module.exports, console, Date, Map, Set, WeakMap, Intl, AbortController, setTimeout, require(name) { if (name === '../desDvReport') return { reportCsv: () => '' }; if (name === 'react') return React; if (name === 'react/jsx-runtime') return jsxRuntime; if (name.startsWith('./')) return load(name.slice(2)); throw Error(name) } })
   return module.exports
 }
 const { NativeReportEvaluator } = load('nativeReportEvaluator')

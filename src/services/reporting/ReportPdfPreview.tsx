@@ -91,6 +91,7 @@ export default function ReportPdfPreview({ blob, filename, error, onClose }: Pre
   const dialog = useRef<HTMLDialogElement>(null)
   const pageContainer = useRef<HTMLDivElement>(null)
   const printJob = useRef<AbortController | null>(null)
+  const [sections, setSections] = useState<{ title: string; page: number }[]>([])
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [url, setUrl] = useState('')
   const [page, setPage] = useState(1)
@@ -116,12 +117,25 @@ export default function ReportPdfPreview({ blob, filename, error, onClose }: Pre
     let active = true
     let task: PDFDocumentLoadingTask | undefined
     setPdf(null)
+    setSections([])
     setViewerError('')
     setPage(1)
     if (blob) void blob.arrayBuffer().then(bytes => {
       if (!active) return
       task = getDocument({ data: bytes, useSystemFonts: true, useWasm: false, useWorkerFetch: false, verbosity: 0 })
-      return task.promise.then(doc => { if (active) setPdf(doc) })
+      return task.promise.then(async doc => {
+        if (active) setPdf(doc)
+        const outline = await doc.getOutline()
+        const entries: { title: string; page: number }[] = []
+        for (const item of outline || []) {
+          const destination = typeof item.dest === 'string' ? await doc.getDestination(item.dest) : item.dest
+          if (destination?.[0]) {
+            const number = typeof destination[0] === 'number' ? destination[0] : await doc.getPageIndex(destination[0])
+            entries.push({ title: item.title, page: number + 1 })
+          }
+        }
+        if (active) setSections(entries)
+      })
     }).catch(() => { if (active) setViewerError('The preview could not be displayed. You can retry or download the PDF.') })
     return () => { active = false; printJob.current?.abort(); if (task) void task.destroy() }
   }, [blob, attempt])
@@ -175,6 +189,7 @@ export default function ReportPdfPreview({ blob, filename, error, onClose }: Pre
       <button type="button" className="secondary" onClick={onClose} autoFocus>Close</button>
     </div></header>
     {pdf && <nav className="report-pdf-pager" aria-label="PDF pages">
+      {!!sections.length && <label>Section <select aria-label="Jump to report section" value="" onChange={event => { if (event.target.value) setPage(Number(event.target.value)) }}><option value="">Jump to a section</option>{sections.map((section, index) => <option key={index} value={section.page}>{section.title}</option>)}</select></label>}
       <button type="button" className="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous page</button>
       <span aria-live="polite">Page {page} of {pdf.numPages}</span>
       <button type="button" className="secondary" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}>Next page</button>

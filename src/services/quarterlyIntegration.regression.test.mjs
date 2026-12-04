@@ -248,7 +248,7 @@ test('the actual summary CSV keeps unavailable sections, unknown classifications
   const View = moduleLoader({ react: hooks.react, browser })('QuarterlyReportView').default
   button(hooks.render(View, { result }), 'Export report CSV').props.onClick()
   const csv = await exported.text()
-  assert.equal(anchor.download, 'voca-FY2026-Q1-report.csv')
+  assert.equal(anchor.download, 'VOCA Quarterly - 2025-10-01 to 2025-12-31-report.csv')
   assert.match(csv, /"The VOCA form source was denied\."/)
   assert.match(csv, /"Unknown \/ Not Reported"/)
   assert.ok(csv.includes(`"'=HYPERLINK(""x"",""y"")"`))
@@ -263,12 +263,12 @@ test('report navigation denies unauthorized use and routes a Reporting user to t
   const render = props => renderToStaticMarkup(React.createElement(Panel, props))
   const denied = render({ canView: false, canManage: false })
   assert.match(denied, /Reports require the Reporting or IT Admin role/)
-  assert.doesNotMatch(denied, /Quarterly report families|Choose report and parameters|VOCA Quarterly|View Report/)
+  assert.doesNotMatch(denied, /Quarterly report families|Choose report and parameters|VOCA Quarterly|Run report/)
   const reader = render({ canView: true, canManage: false })
   const nav = reader.match(/<nav\b[^>]*aria-label="Report selection"[^>]*>[\s\S]*?<\/nav>/)?.[0]
   assert.ok(nav)
   assert.equal((nav.match(/<select\b/g) || []).length, 1)
-  assert.match(nav, /DES DV Monthly Report/)
+  assert.match(nav, /DES DV Monthly/)
   assert.match(nav, /VOCA Quarterly/)
   assert.doesNotMatch(nav, /<optgroup|Quarterly reports|Other reports| DQ/)
   assert.match(nav, /DV Shelter Exceptions/)
@@ -280,7 +280,7 @@ test('report navigation denies unauthorized use and routes a Reporting user to t
   const DrivenPanel = moduleLoader({ ...setup, react: hooks.react })('LegacyReportsPanel').default
   const props = { canView: true, canManage: false }
   const navigation = hooks.render(DrivenPanel, props).props.children[0]
-  navigation.props.children.props.children[1].props.onChange({ target: { value: 'voca-quarterly-client-data-v26-0' } })
+  navigation.props.children[1].props.children[1].props.onChange({ target: { value: 'voca-quarterly-client-data-v26-0' } })
   button(hooks.render(DrivenPanel, props), 'Run report').props.onClick()
   const pending = renderToStaticMarkup(hooks.render(DrivenPanel, props))
   assert.match(pending, /class="reporting-progress"/)
@@ -302,12 +302,12 @@ test('monthly data quality checks inherit the completed report dates and return 
     return { generatedAt: '2026-12-02', datasets: {}, warnings: [], displayIds: {} }
   }, DateClass: fixedDate('2026-12-02T19:00:00Z') })('LegacyReportsPanel').default
   const render = () => hooks.render(Panel, { canView: true, canManage: false })
-  const choose = id => render().props.children[0].props.children.props.children[1].props.onChange({ target: { value: id } })
+  const choose = id => render().props.children[0].props.children[1].props.children[1].props.onChange({ target: { value: id } })
   const report = catalog.reports.find(r => r.id === 'des-dv-monthly-report-exhibit-e-v26-0')
   const check = catalog.reports.find(r => r.id === 'des-dv-client-exits-dq-exhibit-e-v25-0')
   choose(report.id)
   assert.equal(button(render(), check.title), undefined)
-  button(render(), 'View Report').props.onClick()
+  button(render(), 'Run report').props.onClick()
   await setImmediate()
   assert.ok(button(render(), check.title))
   button(render(), check.title).props.onClick()
@@ -320,7 +320,7 @@ test('monthly data quality checks inherit the completed report dates and return 
   assert.deepEqual(calls, [[report.id, '2026-11-01', '2026-11-30'], [check.id, '2026-11-01', '2026-11-30']])
   choose('ovw-monthly-report-exhibit-j-v26-1')
   assert.equal(button(render(), check.title), undefined)
-  button(render(), 'View Report').props.onClick()
+  button(render(), 'Run report').props.onClick()
   await setImmediate()
   assert.ok(button(render(), catalog.reports.find(r => r.id === 'ovw-dq-report-v26-1').title))
   assert.equal(button(render(), check.title), undefined)
@@ -367,7 +367,7 @@ test('fiscal year is a dropdown and changing it updates the quarterly period', (
   const initial = hooks.render(Panel, props)
   assert.match(renderToStaticMarkup(initial), /value="" selected="">Select a report/)
   assert.doesNotMatch(renderToStaticMarkup(initial), /Run report|Report parameters/)
-  initial.props.children[0].props.children.props.children[1].props.onChange({ target: { value: catalog.reports.find(entry => entry.title.includes('Quarterly Report - Exhibit F')).id } })
+  initial.props.children[0].props.children[1].props.children[1].props.onChange({ target: { value: catalog.reports.find(entry => entry.title.includes('Quarterly Report - Exhibit F')).id } })
   const select = yearSelect(hooks.render(Panel, props))
   assert.ok(select, 'the selected fiscal year is a native select')
   select.props.onChange({ target: { value: '2026' } })
@@ -376,7 +376,7 @@ test('fiscal year is a dropdown and changing it updates the quarterly period', (
   assert.match(html, /10\/01\/2025/)
   assert.match(html, /12\/31\/2025/)
   assert.doesNotMatch(html, /reporting-sidebar|type="number"/)
-  initial.props.children[0].props.children.props.children[1].props.onChange({ target: { value: 'annual-agency-demographics-dv-and-sv-v26-0' } })
+  initial.props.children[0].props.children[1].props.children[1].props.onChange({ target: { value: 'annual-agency-demographics-dv-and-sv-v26-0' } })
   const annual = renderToStaticMarkup(hooks.render(Panel, props))
   assert.match(annual, /value="2026" selected="">FY2026/)
   assert.match(annual, /July 1 through June 30/)
@@ -387,13 +387,13 @@ test('cancelling a report removes its progress indicator and retains no partial 
   const hooks = hookHarness()
   const Panel = moduleLoader({ react: hooks.react, readSnapshot: async (_required, _mappings, signal) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('Cancelled')), { once: true })) })('LegacyReportsPanel').default
   const props = { canView: true, canManage: false }
-  hooks.render(Panel, props).props.children[0].props.children.props.children[1].props.onChange({ target: { value: 'voca-quarterly-client-data-v26-0' } })
+  hooks.render(Panel, props).props.children[0].props.children[1].props.children[1].props.onChange({ target: { value: 'voca-quarterly-client-data-v26-0' } })
   button(hooks.render(Panel, props), 'Run report').props.onClick()
   assert.match(renderToStaticMarkup(hooks.render(Panel, props)), /aria-label="Report progress"/)
   button(hooks.render(Panel, props), 'Cancel').props.onClick()
   await setImmediate()
   const html = renderToStaticMarkup(hooks.render(Panel, props))
-  assert.match(html, /Cancelled; no partial report retained/)
+  assert.match(html, /Report cancelled/)
   assert.doesNotMatch(html, /class="reporting-progress"|quarterly-output/)
 })
 
@@ -403,7 +403,7 @@ test('Program Metrics accepts a subset or all programs with one snapshot and blo
   const hooks = hookHarness(), props = { canView: true, canManage: false }
   const Panel = moduleLoader({react: hooks.react, readSnapshot: async () => { reads++; return snapshot }})('LegacyReportsPanel').default
   const view = () => hooks.render(Panel, props)
-  view().props.children[0].props.children.props.children[1].props.onChange({target: {value: 'program-metrics-dv-and-sv-v26-0'}})
+  view().props.children[0].props.children[1].props.children[1].props.onChange({target: {value: 'program-metrics-dv-and-sv-v26-0'}})
   function checkbox(tree, label) {
     if (!React.isValidElement(tree)) return
     const children = React.Children.toArray(tree.props.children)
@@ -449,7 +449,7 @@ test('quarterly detail displays readable columns and opens verified source IDs',
   const result = { recordContext: () => ({ ClientName: 'Synthetic person', DateOfBirth: '1990-01-02', ProgramStart: '2025-10-01' }) }
   const table = hooks.render(Table, { detail, result, onOpenRecord: (source, id) => opened.push([source, id]) })
   const html = renderToStaticMarkup(table)
-  assert.match(html, /Client name/)
+  assert.match(html, /Client Name/)
   assert.match(html, /Synthetic person/)
   assert.match(html, /01\/02\/1990/)
   assert.doesNotMatch(html, /internal key|ClientGUID|CountKey|PeriodStart/)
@@ -464,4 +464,53 @@ test('legacy record links use the eligible source table for ambiguous identifier
   assert.deepEqual(reportRecordTarget('T2_RecordID', id, { [id]: 'BedEnrollment' }), { source: 'BedEnrollment', id })
   assert.deepEqual(reportRecordTarget('Client_ProfileID', id), { source: 'Client_Profile', id })
   assert.equal(reportRecordTarget('svcs_RecordID', 'record unavailable'), undefined)
+})
+
+test('report search, recent choices and per-report periods survive switching with the correct fiscal shortcut', () => {
+  const hooks = hookHarness(), props = { canView: true, canManage: false }
+  const load = moduleLoader({ react: hooks.react, DateClass: fixedDate('2026-12-02T19:00:00Z') })
+  const Panel = load('LegacyReportsPanel').default
+  const render = () => hooks.render(Panel, props)
+  const selectReport = id => render().props.children[0].props.children[1].props.children[1].props.onChange({ target: { value: id } })
+  selectReport('des-dv-quarterly-report-exhibit-f-v26-3')
+  button(render(), 'Previous quarter').props.onClick()
+  let html = renderToStaticMarkup(render())
+  assert.match(html, /07\/01\/2026.*09\/30\/2026/)
+  assert.match(html, /value="2026" selected="">FY2026/)
+  selectReport('voca-quarterly-client-data-v26-0')
+  selectReport('des-dv-quarterly-report-exhibit-f-v26-3')
+  assert.match(renderToStaticMarkup(render()), /07\/01\/2026.*09\/30\/2026/)
+  const nav = render().props.children[0]
+  nav.props.children[0].props.children[1].props.onChange({ target: { value: 'SAGE' } })
+  html = renderToStaticMarkup(render().props.children[0])
+  assert.match(html, /DV and SV SAGE Report/)
+  assert.doesNotMatch(html, /<option[^>]*>ACJC/)
+  assert.match(html, /Recent/)
+})
+
+test('column labels use Title Case and preserve reporting acronyms', () => {
+  const labels = moduleLoader()('reportColumnLabels')
+  assert.equal(labels.reportColumnLabel('ExitStatus'), 'Exit Status')
+  assert.equal(labels.reportColumnLabel('client DOB'), 'Client DOB')
+  assert.equal(labels.reportColumnLabel('TANF eligibility'), 'TANF Eligibility')
+})
+
+test('rerunning keeps the completed report visible and cancel restores that completed result', async () => {
+  const hooks = hookHarness(), props = { canView: true, canManage: false }
+  let calls = 0
+  const Panel = moduleLoader({ react: hooks.react, runLegacy: async (_report, _catalog, _parameters, _mappings, signal) => {
+    if (++calls === 1) return { generatedAt: '2026-12-02', datasets: {}, warnings: [], displayIds: {} }
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('Cancelled')), { once: true }))
+  } })('LegacyReportsPanel').default
+  const render = () => hooks.render(Panel, props)
+  render().props.children[0].props.children[1].props.children[1].props.onChange({ target: { value: 'des-dv-monthly-report-exhibit-e-v26-0' } })
+  button(render(), 'Run report').props.onClick()
+  await setImmediate()
+  button(render(), 'Run report').props.onClick()
+  assert.match(renderToStaticMarkup(render()), /Showing the previous completed result/)
+  button(render(), 'Cancel').props.onClick()
+  await setImmediate()
+  const html = renderToStaticMarkup(render())
+  assert.match(html, /Update cancelled. Showing the previous completed report/)
+  assert.doesNotMatch(html, /class="reporting-progress"/)
 })
