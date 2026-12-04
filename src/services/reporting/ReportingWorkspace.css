@@ -602,3 +602,17 @@
     .reporting-workspace .quarterly-download button { min-height: 2.75rem; }
   }
 }
+
+@media screen {
+  .reporting-workspace .quarterly-sheet > .legacy-report-scroll {
+    border: 0;
+    border-radius: 0;
+  }
+  .reporting-workspace .quarterly-sheet > .legacy-report-scroll table {
+    border: 0;
+    border-radius: 0;
+  }
+  .reporting-workspace .quarterly-sheet > header {
+    border-bottom: 1px solid var(--report-line);
+  }
+}
