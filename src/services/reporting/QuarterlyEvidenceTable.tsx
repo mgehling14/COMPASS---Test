@@ -1,7 +1,5 @@
 import { downloadReportRows, reportFilename } from './downloadReportRows'
-import ReportTableTools from './ReportTableTools'
 import { reportColumnLabel } from './reportColumnLabels'
-import ColumnResizeHandle from './ColumnResizeHandle'
 import { compareReportRecords } from './reportRecordCompare'
 import { useMemo, useState } from 'react'
 import { reportDateDisplay } from './reportDateDisplay'
@@ -71,9 +69,9 @@ export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
       {rows.length > pageSize && <><button type="button" className="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous page</button>
         <button type="button" className="secondary" disabled={(page + 1) * pageSize >= rows.length} onClick={() => setPage(page + 1)}>Next page</button></>}
     </div>
-    <ReportTableTools />
+
     <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(c => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.ascending ? 'ascending' : 'descending') : 'none'}>
-      <button type="button" onClick={() => { setSort({ key: c.key, ascending: sort?.key === c.key ? !sort.ascending : true }); setPage(0) }}>{reportColumnLabel(c.label)} <span aria-hidden="true">{sort?.key === c.key ? (sort.ascending ? '↑' : '↓') : '↕'}</span></button><ColumnResizeHandle />
+      <button type="button" onClick={() => { setSort({ key: c.key, ascending: sort?.key === c.key ? !sort.ascending : true }); setPage(0) }}>{reportColumnLabel(c.label)} <span aria-hidden="true">{sort?.key === c.key ? (sort.ascending ? '↑' : '↓') : '↕'}</span></button>
     </th>)}</tr></thead><tbody>{visible.map((r, i) => <tr key={i}>{fields.map(c => {
       const value = r[c.key], target = c.target?.(r)
       const label = value == null || value === '' ? '—' : typeof value === 'number' ? value.toLocaleString('en-US', { maximumFractionDigits: 4 }) : reportDateDisplay(value)

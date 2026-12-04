@@ -641,19 +641,7 @@
 @media screen {
   .reporting-workspace .legacy-report-output th,
   .reporting-workspace .legacy-report-output tr[data-report-labels] > td { position: relative; padding-inline-end: 1.15rem; }
-  .reporting-workspace .report-column-resize {
-    position: absolute; inset: 0 -4px 0 auto; width: 12px; z-index: 2;
-    cursor: col-resize; touch-action: none; user-select: none;
-  }
-  .reporting-workspace .report-column-resize::after {
-    content: ''; position: absolute; left: 5px; top: 25%; bottom: 25%;
-    width: 2px; border-radius: 2px; background: var(--report-control-line);
-  }
-  .reporting-workspace .report-column-resize:hover::after,
-  .reporting-workspace .report-column-resize:focus-visible::after { background: var(--report-accent); width: 3px; }
 }
-@media print { .report-column-resize { display: none !important; } }
-
 @media screen {
   .reporting-workspace .legacy-report-output table th,
   .reporting-workspace .legacy-report-output tr[data-report-labels] > td {
@@ -674,23 +662,13 @@
     line-height: 1.5;
   }
   .reporting-workspace .legacy-report-scroll { scroll-padding-inline: .85rem; }
-  .reporting-workspace .report-column-resize { inset-inline-end: 0; width: 14px; }
-  .reporting-workspace .report-column-resize::after { left: 6px; }
 }
 
 @media screen {
-  .reporting-workspace .report-column-resize { opacity: 0; }
-  .reporting-workspace .report-column-resize:hover,
-  .reporting-workspace .report-column-resize:focus-visible { opacity: 1; }
-}
-
-@media screen {
-  .reporting-workspace .report-table-tools,
   .reporting-workspace .report-record-actions {
     display: flex; align-items: center; flex-wrap: wrap; gap: .5rem;
     padding: .65rem .85rem;
   }
-  .reporting-workspace .report-table-tools button,
   .reporting-workspace .report-record-actions button { min-height: 2.5rem; font-size: .8rem; }
   .reporting-workspace .quarterly-detail-grid :is(th, td):first-child {
     position: sticky; left: 0; z-index: 1;
@@ -717,13 +695,12 @@
   .reporting-workspace .quarterly-summary-grid > div { display: contents; }
   .reporting-workspace .quarterly-summary-grid .quarterly-sheet { display: inline-block; width: 100%; box-sizing: border-box; break-inside: avoid; vertical-align: top; }
   .reporting-workspace .quarterly-additional { margin-top: 0; }
-  .report-column-resize::after { visibility: hidden; }
-  .report-column-resize:hover::after, .report-column-resize:focus-visible::after { visibility: visible; }
   @container reporting (max-width: 600px) {
     .reporting-workspace .report-column-chooser > div { inset-inline: auto 0; min-width: min(16rem, 75vw); }
   }
 }
-@media print { .report-table-tools, .report-record-actions, .quarterly-review-actions { display: none !important; } }
+@media print { .report-record-actions,
+  .quarterly-review-actions { display: none !important; } }
 
 @media screen {
   .reporting-workspace .report-counting-basis { border-bottom: 1px solid var(--report-line); padding: .65rem 0; }
@@ -732,28 +709,6 @@
   .reporting-workspace .report-record-search { margin-top: .65rem; }
 }
 
-
-@media screen {
-  .reporting-workspace .report-table-tools {
-    justify-content: flex-end;
-    gap: .2rem;
-    padding: .15rem .5rem;
-    min-height: 0;
-    background: transparent;
-  }
-  .reporting-workspace .report-table-tools .report-table-icon {
-    display: inline-grid; place-items: center;
-    min-width: 24px; width: 24px; min-height: 24px; height: 24px;
-    padding: 0; border: 0; border-radius: 4px;
-    background: transparent; box-shadow: none;
-    color: var(--report-muted); font: 1rem/1 var(--body-font);
-  }
-  .reporting-workspace .report-table-tools .report-table-icon:hover,
-  .reporting-workspace .report-table-tools .report-table-icon:focus-visible {
-    background: var(--report-wash); color: var(--report-ink);
-  }
-  .reporting-workspace .report-table-tools .hint { margin-inline-end: auto; font-size: .75rem; }
-}
 
 /* Keep drilldown tools secondary to the records they describe. */
 @media screen {
@@ -767,8 +722,15 @@
   .reporting-workspace .report-drilldown-toolbar > p { flex-basis: 100%; margin: 0; font-size: .75rem; }
   .reporting-workspace .report-drilldown-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .65rem; margin: .35rem 0; }
   .reporting-workspace .report-drilldown-meta > p { margin: 0 auto 0 0; font-size: .8rem; }
-  .reporting-workspace .report-drilldown-meta .report-table-tools { padding: 0; }
   .reporting-workspace .report-counting-basis { padding: .3rem 0; }
   .reporting-workspace .report-record-dialog > header { padding: .35rem 0; margin-bottom: .25rem; }
   .reporting-workspace .quarterly-pager { margin: .35rem 0; font-size: .8rem; }
+}
+
+@media screen {
+  .reporting-workspace .quarterly-detail-grid th button > span { opacity: .45; font-size: .8em; }
+  .reporting-workspace .quarterly-detail-grid th button:hover > span,
+  .reporting-workspace .quarterly-detail-grid th button:focus-visible > span,
+  .reporting-workspace .quarterly-detail-grid th[aria-sort="ascending"] button > span,
+  .reporting-workspace .quarterly-detail-grid th[aria-sort="descending"] button > span { opacity: .85; }
 }

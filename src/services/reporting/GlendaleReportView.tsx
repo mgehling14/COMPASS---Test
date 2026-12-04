@@ -1,6 +1,4 @@
-import ReportTableTools from './ReportTableTools'
 import { reportColumnLabel } from './reportColumnLabels'
-import ColumnResizeHandle from './ColumnResizeHandle'
 import { reportDateDisplay } from './reportDateDisplay'
 import { useState } from 'react'
 import { useReportCellEvidence } from './useReportCellEvidence'
@@ -25,7 +23,7 @@ export default function GlendaleReportView({ result, parameters, onOpenRecord }:
       return <section className="legacy-report-section" key={section.name}>
         <h4 className="sasp-muskie-section-heading">{section.title}</h4><p className="hint">{section.description}</p>
         <div className="legacy-report-actions">{(['csv', 'word'] as const).map((format) => <button type="button" className="secondary" key={format} aria-label={`Download ${section.title} ${format === 'word' ? 'Word' : 'CSV'}`} disabled={!!unavailable} onClick={() => { if (unavailable || !dataset) return; try { setError(''); downloadGlendaleSection(section.name, dataset, start, end, format) } catch (failure) { setError(String((failure as Error)?.message || failure)) } }}>Download section {format === 'word' ? 'Word' : 'CSV'}</button>)}</div>
-        {unavailable ? <p className="legacy-report-unavailable">{dataset?.unavailable || 'This section was not returned.'} No zero count has been substituted.</p> : glendaleTables(section.name, dataset.rows!).map((table, index) => <section key={index}><ReportTableTools /><div className="legacy-report-scroll"><table className="sasp-muskie-table">{table.caption ? <caption>{table.caption}</caption> : null}<thead><tr>{table.columns.map((column) => <th scope="col" key={column.field}>{reportColumnLabel(column.label)}<ColumnResizeHandle /></th>)}</tr></thead><tbody>{table.rows.map((row, rowIndex) => <tr key={rowIndex} className={row.IsTotal ? 'sasp-muskie-total' : undefined}>{table.columns.map((column) => <td key={column.field} className={typeof row[column.field] === 'number' ? 'sasp-muskie-number' : undefined}>{evidence.value(section.name, row, column.field, reportDateDisplay(row[column.field]))}</td>)}</tr>)}</tbody></table></div></section>)}
+        {unavailable ? <p className="legacy-report-unavailable">{dataset?.unavailable || 'This section was not returned.'} No zero count has been substituted.</p> : glendaleTables(section.name, dataset.rows!).map((table, index) => <section key={index}><div className="legacy-report-scroll"><table className="sasp-muskie-table">{table.caption ? <caption>{table.caption}</caption> : null}<thead><tr>{table.columns.map((column) => <th scope="col" key={column.field}>{reportColumnLabel(column.label)}</th>)}</tr></thead><tbody>{table.rows.map((row, rowIndex) => <tr key={rowIndex} className={row.IsTotal ? 'sasp-muskie-total' : undefined}>{table.columns.map((column) => <td key={column.field} className={typeof row[column.field] === 'number' ? 'sasp-muskie-number' : undefined}>{evidence.value(section.name, row, column.field, reportDateDisplay(row[column.field]))}</td>)}</tr>)}</tbody></table></div></section>)}
       </section>
     })}
     {evidence.dialog}
