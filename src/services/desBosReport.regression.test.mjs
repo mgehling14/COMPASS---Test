@@ -155,6 +155,8 @@ test('each report view matches its supplied exhibit heading and column layout', 
   const exhibitA = renderToStaticMarkup(React.createElement(View, { report: plan.DES_BOS_EXHIBIT_A_REPORT, result: f.exhibitA(), parameters: { ReportMonth: '2026-09' } }))
   const exhibitD = renderToStaticMarkup(React.createElement(View, { report: plan.DES_BOS_EXHIBIT_D_REPORT, result: f.exhibitD(), parameters: { ReportMonth: '2026-08' } }))
   assert.match(exhibitA, /Exhibit A/) ; assert.match(exhibitA, /Unable to Serve Summary/) ; assert.match(exhibitA, /September 2026/) ; assert.match(exhibitA, /# of Households Unable to Serve:/)
+  assert.doesNotMatch(exhibitA, /Report month:/, 'Exhibit A already identifies the reporting month in its form metadata')
+  assert.match(exhibitD, /Report month: August 2026/, 'Exhibit D still needs its completed-result month context')
   assert.match(exhibitD, /Exhibit D/) ; assert.match(exhibitD, /Mainstream Service Referral Log/) ; assert.match(exhibitD, /Type Of Service/) ; assert.doesNotMatch(exhibitD, /Submitted on Apricot/)
 })
 

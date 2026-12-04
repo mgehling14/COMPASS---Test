@@ -213,6 +213,8 @@ test('Monthly contains all visible sections before Annual, without another selec
   }
   assert.match(html, /class="report-table-grid"/)
   assert.doesNotMatch(html, /\b\d{4}-\d{2}-\d{2}\b/)
+  assert.equal((html.match(/Sections 4-6 supplement the original report/g) || []).length, 1, 'Shared supplementary-section guidance appears once in Counting rules')
+  assert.doesNotMatch(html, /Section downloads include only these (monthly|annual) results/)
   assert.equal(JSON.stringify(result), before, 'Reorganizing the display must not change data/counts')
 })
 test('Monthly and Annual exports contain only their own frequency; Word uses the DES/OVW report palette', async () => {

@@ -64,7 +64,7 @@ export default function DesBosReportView({ report, result, parameters, onOpenRec
   const inspect: Inspect = (title, row) => setData({ title, rows: result.evidence?.(row) || [] })
   const month = String(parameters.ReportMonth || '')
   return <div className="legacy-report-output des-bos-report-output">
-    <p className="hint report-generated">Report month: {monthLabel(month)}. Generated {reportDateDisplay(result.generatedAt)}.</p>
+    <p className="hint report-generated">{report.id !== DES_BOS_EXHIBIT_A_ID && <>Report month: {monthLabel(month)}. </>}Generated {reportDateDisplay(result.generatedAt)}.</p>
     {report.id === DES_BOS_EXHIBIT_A_ID ? <ExhibitA inspect={inspect} result={result} month={month} /> : <ExhibitD inspect={inspect} result={result} />}
     {data && <ReportRowsDialog data={data} displayIds={result.displayIds} openRecord={onOpenRecord} close={() => setData(null)} />}
   </div>

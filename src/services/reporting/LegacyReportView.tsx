@@ -5,7 +5,8 @@ import { reportDateDisplay, reportTimestampDisplay } from './reportDateDisplay'
 import { Component, Fragment, createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { evaluateRdl, formatReportValue, rdlEvidenceRows } from './rdlExpressions'
 import { intersectReportCell, reportTableAxes } from './rdlLayout'
-import { ovwDqSummary, prepareOvwReportLayout } from './ovwReportLayout'
+import { prepareOvwReportLayout } from './ovwReportLayout'
+import { legacyGroupSummaries, type LegacyGroupSummary } from './legacyGroupLayout'
 import type { ExpressionContext, LegacyReport, LegacyReportResult, ReportItem, ReportStyle, TableItem, TextItem } from './reportTypes'
 
 import { reportRecordTarget } from './reportRecordTarget'
@@ -21,11 +22,15 @@ class ReportSectionBoundary extends Component<{ children: ReactNode; label: stri
   render() { return this.state.message ? <section className="legacy-report-unavailable"><h4>{this.props.label}</h4><p>Report expression needs review: {this.state.message}</p><p>No zero value has been substituted.</p></section> : this.props.children }
 }
 
+function textItemVisible(item: TextItem, context: ExpressionContext) {
+  return !(!(item.toggle && context.globals?.ExpandDetails) && item.hidden && evaluateRdl(item.hidden.startsWith('=') ? item.hidden : item.hidden === 'true' ? '=True' : '=False', context))
+}
+
 function ItemText({ item, context, result }: { item: TextItem; context: ExpressionContext; result: LegacyReportResult }) {
   const actions = useContext(InspectRows)
   const headerText = useContext(HeaderText)
   const { displayIds } = result
-  if (!(item.toggle && context.globals?.ExpandDetails) && item.hidden && evaluateRdl(item.hidden.startsWith('=') ? item.hidden : item.hidden === 'true' ? '=True' : '=False', context)) return null
+  if (!textItemVisible(item, context)) return null
   return <div className="report-text-block" style={style(item.style, context)}>{item.paragraphs.map((paragraph, index) => <div className="report-text-line" key={index}>{paragraph.map((run, position) => {
     const value = evaluateRdl(run.value, context), displayed = typeof value === 'string' && displayIds[value] ? displayIds[value] : reportDateDisplay(formatReportValue(value, run.style.Format || item.style.Format))
     const field = /^=Fields!(\w+)\.Value$/i.exec(run.value)?.[1] ?? ''
@@ -42,9 +47,10 @@ function ItemText({ item, context, result }: { item: TextItem; context: Expressi
   })}</div>)}</div>
 }
 
-function OvwDqSummary({ summary, context, result }: { summary: NonNullable<ReturnType<typeof ovwDqSummary>>; context: ExpressionContext; result: LegacyReportResult }) {
+function ReportGroupSummary({ summary, context, result }: { summary: LegacyGroupSummary; context: ExpressionContext; result: LegacyReportResult }) {
   const actions = useContext(InspectRows)
   const printAllPages = useContext(PrintAllPages)
+  if (!summary.metrics.length || !textItemVisible(summary.item, context)) return null
   // PDF extraction keeps the authored labels and separators, once per program.
   if (printAllPages) return <div className="ovw-service-summary-print">{evaluateRdl(summary.item.paragraphs[0][0].value, context) as string}</div>
   return <div className="ovw-service-summary">{summary.note && <p>{summary.note}</p>}{'\n'}<dl data-single-metric={summary.metrics.length === 1 || undefined}>{summary.metrics.map(metric => {
@@ -59,7 +65,7 @@ function OvwDqSummary({ summary, context, result }: { summary: NonNullable<Retur
 function visibleItems(items: ReportItem[], context: ExpressionContext): boolean {
   return items.some(item => {
     if (item.kind !== 'text') return true
-    if (!(item.toggle && context.globals?.ExpandDetails) && item.hidden && evaluateRdl(item.hidden.startsWith('=') ? item.hidden : item.hidden === 'true' ? '=True' : '=False', context)) return false
+    if (!textItemVisible(item, context)) return false
     return item.paragraphs.some(runs => runs.some(run => String(evaluateRdl(run.value, context) ?? '').trim() !== ''))
   })
 }
@@ -74,7 +80,7 @@ function ReportItems({ items, context, result }: { items: ReportItem[]; context:
 function ReportTable({ table, context, result }: { table: TableItem; context: ExpressionContext; result: LegacyReportResult }) {
   const printAllPages = useContext(PrintAllPages)
   const [page, setPage] = useState(0)
-  const ovwSummary = useMemo(() => ovwDqSummary(table), [table])
+  const groupSummaries = useMemo(() => legacyGroupSummaries(table), [table])
   const labelRows = useMemo(() => table.rows.map(cells => cells.every(cell =>
     cell.items.every(item => item.kind === 'text' && item.paragraphs.every(runs => runs.every(run => !run.value.startsWith('=')))))),
   [table])
@@ -90,10 +96,12 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
   const pageCount = Math.max(1, Math.ceil(axes.rows.length / 500)), currentPage = Math.min(page, pageCount - 1)
   try {
     const authoredRowHeaders = axes.rows.some(row => row.headers.length)
-    const rowHeaderItems = (items: ReportItem[]) => ovwSummary ? items.filter(item => item.kind !== 'text' || !ovwSummary.omittedItems.has(item)) : items
-    const remainingHeaders = ovwSummary ? axes.rows.flatMap(row => row.headers.flatMap(header => rowHeaderItems(header.member.header))) : []
-    const hasRowHeaders = ovwSummary ? remainingHeaders.length > 0 : authoredRowHeaders
-    const rowHeaderLabel = ovwSummary && remainingHeaders.every(item => item.kind === 'text' && item.paragraphs.flat().every(run => run.value === '=Fields!Client_ProfileID.Value')) ? 'Client ID' : 'Group'
+    const omittedItems = new Set(groupSummaries.flatMap(summary => [...summary.omittedItems]))
+    const grouped = groupSummaries.length > 0
+    const rowHeaderItems = (items: ReportItem[]) => grouped ? items.filter(item => item.kind !== 'text' || !omittedItems.has(item)) : items
+    const remainingHeaders = grouped ? axes.rows.flatMap(row => row.headers.flatMap(header => rowHeaderItems(header.member.header))) : []
+    const hasRowHeaders = grouped ? remainingHeaders.length > 0 : authoredRowHeaders
+    const rowHeaderLabel = grouped && remainingHeaders.every(item => item.kind === 'text' && item.paragraphs.flat().every(run => /^=Fields!(?:Client_ProfileID|Client_RecordID)\.Value$/.test(run.value))) ? 'Client ID' : 'Group'
     const hasColumnHeaders = axes.columns.some(column => column.headers.length)
     // Some grouped RDLs hide their static heading text in the body. Preserve
     // its labels for PDF continuation pages without exposing hidden row values.
@@ -102,24 +110,28 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
     const printHeaders = labelRow && [...(hasRowHeaders ? [rowHeaderLabel] : []), ...axes.columns.map(column => (labelRow[column.index]?.items || []).map(item =>
       item.kind === 'text' ? item.paragraphs.map(runs => runs.map(run => run.value).join('')).join(' ') : '').join(' ').trim())]
     const summarized = new Set<ExpressionContext>()
-    return <section className={`legacy-report-section${ovwSummary ? ' ovw-service-detail-section' : ''}`} data-report-layout={axes.columns.length + (hasRowHeaders ? 1 : 0) <= 4 || (hasRowHeaders && !context.globals?.ExpandDetails && axes.rows.length <= 8) ? 'compact' : 'wide'}><div className="legacy-report-scroll" role="region" aria-label={reportDatasetLabel(table.dataset)} tabIndex={0}><table style={style(table.style, context)}>
+    return <section className={`legacy-report-section${grouped ? ' ovw-service-detail-section' : ''}`} data-report-layout={axes.columns.length + (hasRowHeaders ? 1 : 0) <= 4 || (hasRowHeaders && !context.globals?.ExpandDetails && axes.rows.length <= 8) ? 'compact' : 'wide'}><div className="legacy-report-scroll" role="region" aria-label={reportDatasetLabel(table.dataset)} tabIndex={0}><table style={style(table.style, context)}>
       <caption className="legacy-report-section-name">{reportDatasetLabel(table.dataset)}</caption>
       {printHeaders && <thead className="report-group-head"><tr>{printHeaders.map((label, i) => <th scope="col" key={i}>{reportColumnLabel(label)}</th>)}</tr></thead>}
       {hasColumnHeaders ? <thead><tr>{hasRowHeaders ? <th scope="col">{rowHeaderLabel}</th> : null}{axes.columns.map((column, index) => <th scope="col" key={index}>{column.headers.map((header, position) => <HeaderText.Provider key={position} value={true}><ReportItems items={header.member.header} context={header.context} result={result} /></HeaderText.Provider>)}</th>)}</tr></thead> : null}
       <tbody>{(printAllPages ? axes.rows : axes.rows.slice(currentPage * 500, currentPage * 500 + 500)).map((row, rowPosition) => {
         let skip = 0
-        const summaryHeader = ovwSummary && row.headers.find(header => header.member === ovwSummary.member)
-        const showSummary = summaryHeader && !summarized.has(summaryHeader.context)
-        if (summaryHeader) summarized.add(summaryHeader.context)
-        const summaryHeading = summaryHeader ? row.headers.slice(0, row.headers.indexOf(summaryHeader)) : []
-        const bodyHeaders = ovwSummary ? row.headers.map(header => ({ ...header, member: { ...header.member, header: rowHeaderItems(header.member.header) } })) : row.headers
-        // The OVW detail column labels already appear in the visible thead.
-        const skipLabels = ovwSummary && labelRows[row.index]
+        const summaryRows = groupSummaries.flatMap(summary => {
+          const header = row.headers.find(header => header.member === summary.member)
+          if (!header || summarized.has(header.context)) return []
+          const headingItems = summary.headingItems ?? row.headers.slice(0, row.headers.indexOf(header)).flatMap(parent => parent.member.header)
+          if (!visibleItems([...headingItems, summary.item], header.context)) return []
+          summarized.add(header.context)
+          return [{ summary, context: header.context, headingItems }]
+        })
+        const bodyHeaders = grouped ? row.headers.map(header => ({ ...header, member: { ...header.member, header: rowHeaderItems(header.member.header) } })) : row.headers
+        // Known grouped detail labels already appear in the visible thead.
+        const skipLabels = grouped && labelRows[row.index]
         const summaryOnly = hasRowHeaders && !axes.columns.some(column => {
           const cell = table.rows[row.index]?.[column.index]
           return cell && visibleItems(cell.items, intersectReportCell(row, column, axes.context))
         })
-        return <Fragment key={rowPosition}>{showSummary && <tr data-report-summary className="ovw-service-summary-row"><th scope="row" colSpan={axes.columns.length + (hasRowHeaders ? 1 : 0)}><div className="ovw-service-summary-content">{summaryHeading.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}{'\n'}<OvwDqSummary summary={ovwSummary!} context={summaryHeader.context} result={result} /></div></th></tr>}{!skipLabels && <tr data-report-labels={(!hasRowHeaders && labelRows[row.index]) || undefined} data-report-summary={summaryOnly || undefined}>{hasRowHeaders ? <th scope="row" colSpan={summaryOnly ? axes.columns.length + 1 : undefined}>{bodyHeaders.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}</th> : null}{!summaryOnly && axes.columns.map((column, columnPosition) => {
+        return <Fragment key={rowPosition}>{summaryRows.map(({ summary, context: summaryContext, headingItems }, index) => <tr key={index} data-report-summary className="ovw-service-summary-row"><th scope="row" colSpan={axes.columns.length + (hasRowHeaders ? 1 : 0)}><div className="ovw-service-summary-content"><ReportItems items={headingItems} context={summaryContext} result={result} />{'\n'}<ReportGroupSummary summary={summary} context={summaryContext} result={result} /></div></th></tr>)}{!skipLabels && <tr data-report-labels={(!hasRowHeaders && labelRows[row.index]) || undefined} data-report-summary={summaryOnly || undefined}>{hasRowHeaders ? <th scope="row" colSpan={summaryOnly ? axes.columns.length + 1 : undefined}>{bodyHeaders.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}</th> : null}{!summaryOnly && axes.columns.map((column, columnPosition) => {
           if (skip) { skip--; return null }
           const cell = table.rows[row.index]?.[column.index]
           if (!cell) throw new Error('RDL body and group hierarchy do not align.')

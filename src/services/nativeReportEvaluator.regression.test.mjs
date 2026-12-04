@@ -161,7 +161,7 @@ test('PDF layout includes every RDL detail row while the screen stays paginated'
   assert.equal((pdf.match(/Record #\d+/g) || []).length, 523)
 })
 
-test('grouped RDL labels repeat while only authored toggle detail opens on expansion', () => {
+test('grouped RDL labels appear once while only authored toggle detail opens on expansion', () => {
   const original = catalog.reports.find(entry => entry.id === 'des-dv-bednight-dq-v26-0')
   const permanent = { kind: 'text', name: 'PermanentHidden', hidden: 'true', top: '', style: {}, paragraphs: [[{ value: 'permanent-hidden-marker', style: {} }]] }
   const report = { ...original, items: [...original.items, permanent] }
@@ -170,7 +170,7 @@ test('grouped RDL labels repeat while only authored toggle detail opens on expan
   const render = expandDetails => renderToStaticMarkup(React.createElement(View, { report, result, parameters: {}, expandDetails, printAllPages: true }))
   const html = render(true)
   const head = html.match(/<thead class="report-group-head">(.*?)<\/thead>/s)?.[1] || ''
-  for (const label of ['Group', 'ID', 'Name', 'Start Date', 'End Date', 'Bed Nights']) assert.ok(head.includes('>' + label + '</th>'), label)
+  for (const label of ['ID', 'Name', 'Start Date', 'End Date', 'Bed Nights']) assert.ok(head.includes('>' + label + '</th>'), label)
   assert.match(html, /authored-toggle-detail/)
   assert.doesNotMatch(render(false), /authored-toggle-detail/)
   assert.doesNotMatch(html, /permanent-hidden-marker/)
@@ -185,7 +185,7 @@ test('collapsed grouped summaries span the table and expanded records retain a v
   const render = expandDetails => renderToStaticMarkup(React.createElement(View, { report, result, parameters: {}, expandDetails }))
   const summary = render(false), detail = render(true)
   assert.match(summary, /class="report-panel-grid"/)
-  assert.match(summary, /data-report-summary="true"><th scope="row" colSpan="6"/i)
+  assert.match(summary, /data-report-summary="true"[^>]*><th scope="row" colSpan="5"/i)
   assert.match(detail, /<thead class="report-group-head">/)
   assert.match(detail, /Panel Person/)
   assert.match(detail, /Generated 12\/03\/2026 06:30 PM MST/)
