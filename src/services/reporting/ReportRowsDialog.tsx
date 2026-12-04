@@ -1,3 +1,4 @@
+import ColumnResizeHandle from './ColumnResizeHandle'
 import { compareReportRecords } from './reportRecordCompare'
 import { reportRecordTarget } from './reportRecordTarget'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -49,7 +50,7 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
     <p>{rows.length ? `Rows ${page * 50 + 1}–${Math.min((page + 1) * 50, rows.length)} of ${rows.length.toLocaleString()}` : search ? 'No records match your search.' : 'No contributing records.'}</p>
     {!data.columns && allFields.length > 12 && <button type="button" className="secondary" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? 'Show key columns' : `Show all ${allFields.length} columns`}</button>}
     {rows.length > 0 && <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(field => <th key={field} scope="col" aria-sort={sort?.key === field ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
-      <button type="button" onClick={() => { setSort({ key: field, asc: sort?.key === field ? !sort.asc : true }); setPage(0) }}>{heading(field)} <span aria-hidden="true">{sort?.key === field ? (sort.asc ? '↑' : '↓') : '↕'}</span></button></th>)}</tr></thead>
+      <button type="button" onClick={() => { setSort({ key: field, asc: sort?.key === field ? !sort.asc : true }); setPage(0) }}>{heading(field)} <span aria-hidden="true">{sort?.key === field ? (sort.asc ? '↑' : '↓') : '↕'}</span></button><ColumnResizeHandle /></th>)}</tr></thead>
       <tbody>{rows.slice(page * 50, (page + 1) * 50).map((row, index) => <tr key={index}>{fields.map(field => {
         const value = String(row[field] ?? '')
         const label = displayIds[value.toLowerCase()] || reportDateDisplay(value) || '—'

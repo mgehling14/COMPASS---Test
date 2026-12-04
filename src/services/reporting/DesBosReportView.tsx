@@ -1,3 +1,4 @@
+import ColumnResizeHandle from './ColumnResizeHandle'
 import { useState } from 'react'
 import ReportRowsDialog, { type OpenReportRecord, type ReportRows } from './ReportRowsDialog'
 import { reportDateDisplay } from './reportDateDisplay'
@@ -33,7 +34,7 @@ function ExhibitA({ result, month, inspect }: { inspect: Inspect; result: Legacy
       <div><dt># of Households Unable to Serve:</dt><dd><button className="report-value-link" onClick={() => inspect("Households unable to serve")}>{total.toLocaleString()}</button></dd></div>
     </dl>
     <p className="des-bos-directions">Directions: Below indicate the Number of persons/households who could not be served.</p>
-    <div className="legacy-report-scroll"><table><thead><tr><th scope="col">Reasons Program was Unable to Serve:</th><th scope="col"># of Households Affected:</th></tr></thead><tbody>{rows.map((row, index) => <tr key={`${cell(row, 'ReasonProgramWasUnableToServe')}-${index}`}><td>{cell(row, 'ReasonProgramWasUnableToServe')}</td><td className="des-bos-number"><button className="report-value-link" onClick={() => inspect(cell(row, 'ReasonProgramWasUnableToServe'), row)}>{number(row, 'HouseholdsAffected').toLocaleString()}</button></td></tr>)}</tbody></table></div>
+    <div className="legacy-report-scroll"><table><thead><tr><th scope="col">Reasons Program was Unable to Serve:<ColumnResizeHandle /></th><th scope="col"># of Households Affected:<ColumnResizeHandle /></th></tr></thead><tbody>{rows.map((row, index) => <tr key={`${cell(row, 'ReasonProgramWasUnableToServe')}-${index}`}><td>{cell(row, 'ReasonProgramWasUnableToServe')}</td><td className="des-bos-number"><button className="report-value-link" onClick={() => inspect(cell(row, 'ReasonProgramWasUnableToServe'), row)}>{number(row, 'HouseholdsAffected').toLocaleString()}</button></td></tr>)}</tbody></table></div>
   </section>
 }
 
@@ -54,7 +55,7 @@ function ExhibitD({ result, inspect }: { inspect: Inspect; result: LegacyReportR
     <header><h3>Exhibit D</h3><p>Arizona Department of Economic Security</p><h4>Mainstream Service Referral Log</h4></header>
     <dl className="des-bos-form-meta"><div><dt>Agency Name:</dt><dd>A New Leaf</dd></div><div><dt>Program:</dt><dd>CAAFA Shelter</dd></div></dl>
     {rows.length === 0 ? <p className="hint">No matching referral records were found for the selected month.</p>
-      : <div className="legacy-report-scroll"><table><caption><button className="report-value-link" onClick={() => inspect("Referral records")}>{rows.length.toLocaleString()} referral row(s)</button></caption><thead><tr>{EXHIBIT_D_COLUMNS.map(([, label]) => <th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={`${cell(row, '__reportRowId')}-${index}`}>{EXHIBIT_D_COLUMNS.map(([field]) => <td key={field}>{field === 'DateReferred' ? <button className="report-value-link" onClick={() => inspect('Referral record', row)}>{reportDateDisplay(row[field])}</button> : cell(row, field)}</td>)}</tr>)}</tbody></table></div>}
+      : <div className="legacy-report-scroll"><table><caption><button className="report-value-link" onClick={() => inspect("Referral records")}>{rows.length.toLocaleString()} referral row(s)</button></caption><thead><tr>{EXHIBIT_D_COLUMNS.map(([, label]) => <th scope="col" key={label}>{label}<ColumnResizeHandle /></th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={`${cell(row, '__reportRowId')}-${index}`}>{EXHIBIT_D_COLUMNS.map(([field]) => <td key={field}>{field === 'DateReferred' ? <button className="report-value-link" onClick={() => inspect('Referral record', row)}>{reportDateDisplay(row[field])}</button> : cell(row, field)}</td>)}</tr>)}</tbody></table></div>}
   </section>
 }
 

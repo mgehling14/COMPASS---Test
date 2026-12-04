@@ -1,3 +1,4 @@
+import ColumnResizeHandle from './ColumnResizeHandle'
 import { reportDatasetLabel } from './reportLabels'
 import { reportDateDisplay } from './reportDateDisplay'
 import { Component, createContext, useContext, useMemo, useState, type ReactNode } from 'react'
@@ -70,8 +71,8 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
       item.kind === 'text' ? item.paragraphs.map(runs => runs.map(run => run.value).join('')).join(' ') : '').join(' ').trim())]
     return <section className="legacy-report-section"><div className="legacy-report-scroll" role="region" aria-label={reportDatasetLabel(table.dataset)} tabIndex={0}><table style={style(table.style, context)}>
       <caption className="legacy-report-section-name">{reportDatasetLabel(table.dataset)}</caption>
-      {printHeaders && <thead hidden><tr>{printHeaders.map((label, i) => <th scope="col" key={i}>{label}</th>)}</tr></thead>}
-      {hasColumnHeaders ? <thead><tr>{hasRowHeaders ? <th scope="col">Group</th> : null}{axes.columns.map((column, index) => <th scope="col" key={index}>{column.headers.map((header, position) => <ReportItems key={position} items={header.member.header} context={header.context} result={result} />)}</th>)}</tr></thead> : null}
+      {printHeaders && <thead hidden><tr>{printHeaders.map((label, i) => <th scope="col" key={i}>{label}<ColumnResizeHandle /></th>)}</tr></thead>}
+      {hasColumnHeaders ? <thead><tr>{hasRowHeaders ? <th scope="col">Group</th> : null}{axes.columns.map((column, index) => <th scope="col" key={index}>{column.headers.map((header, position) => <ReportItems key={position} items={header.member.header} context={header.context} result={result} />)}<ColumnResizeHandle /></th>)}</tr></thead> : null}
       <tbody>{(printAllPages ? axes.rows : axes.rows.slice(currentPage * 500, currentPage * 500 + 500)).map((row, rowPosition) => {
         let skip = 0
         return <tr key={rowPosition} data-report-labels={(!hasRowHeaders && labelRows[row.index]) || undefined}>{hasRowHeaders ? <th scope="row">{row.headers.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}</th> : null}{axes.columns.map((column, columnPosition) => {
@@ -80,7 +81,7 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
           if (!cell) throw new Error('RDL body and group hierarchy do not align.')
           skip = cell.colSpan - 1
           const current = intersectReportCell(row, column, axes.context)
-          return <td key={columnPosition} colSpan={cell.colSpan} rowSpan={cell.rowSpan}><ReportItems items={cell.items} context={current} result={result} /></td>
+          return <td key={columnPosition} colSpan={cell.colSpan} rowSpan={cell.rowSpan}><ReportItems items={cell.items} context={current} result={result} />{labelRows[row.index] && cell.colSpan === 1 ? <ColumnResizeHandle /> : null}</td>
         })}</tr>
       })}</tbody>
     </table></div>{!axes.rows.length ? <p className="hint">No matching detail rows for this section.</p> : null}{!printAllPages && axes.rows.length > 500 ? <><div className="legacy-report-actions"><button type="button" className="secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous detail page</button><span>Page {currentPage + 1} of {pageCount} • {axes.rows.length.toLocaleString()} grouped/detail rows</span><button type="button" className="secondary" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next detail page</button></div><p className="legacy-report-unavailable">Aggregates use all records; detail pages show 500 rows at a time. Download the full dataset for the complete detail list. The report PDF includes all pages of these rows.</p></> : null}</section>
