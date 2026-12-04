@@ -80,3 +80,17 @@ test('SASP demographic PDF retains the footer total after every body category', 
   assert.deepEqual(JSON.parse(JSON.stringify(content.sections[0].rows)), [...categories, ['Total', '24']])
   assert.equal(content.sections[0].rows.filter(row => row[0] === 'Total').length, 1)
 })
+
+
+test('a shared matrix caption supplies PDF context without polluting the first column header', () => {
+  const output = outputFixture(), table = output.children[2]
+  const labels = ['TANF Eligibility', 'DVSTOP', 'Faith House', 'Total']
+  const head = { cells: labels.map(cell) }
+  table.caption = { textContent: 'Shelter & TH\nSection A/H - People Served', classList: { contains: () => false } }
+  table.tHead = { rows: [head] }
+  table.rows = [head, { cells: ['TANF Adult', '3', '2', '5'].map(cell), hasAttribute: () => false }]
+  const content = buildReportPrintContent({ title: 'DES DV Monthly', parameters: [] }, { generatedAt: '2026-12-04', warnings: [], datasets: {}, displayIds: {} }, {}, output)
+  assert.equal(content.sections[0].title, 'Shelter & TH Section A/H - People Served')
+  assert.deepEqual(Array.from(content.sections[0].headers), labels)
+  assert.deepEqual(Array.from(content.sections[0].rows[0]), ['TANF Adult', '3', '2', '5'])
+})

@@ -6,7 +6,7 @@ import { Component, Fragment, createContext, useContext, useMemo, useState, type
 import { evaluateRdl, formatReportValue, rdlEvidenceRows } from './rdlExpressions'
 import { intersectReportCell, reportTableAxes } from './rdlLayout'
 import { prepareOvwReportLayout } from './ovwReportLayout'
-import { legacyGroupSummaries, type LegacyGroupSummary } from './legacyGroupLayout'
+import { legacyGroupSummaries, sharedReportColumnHeaders, type LegacyGroupSummary } from './legacyGroupLayout'
 import type { ExpressionContext, LegacyReport, LegacyReportResult, ReportItem, ReportStyle, TableItem, TextItem } from './reportTypes'
 
 import { reportRecordTarget } from './reportRecordTarget'
@@ -103,6 +103,8 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
     const hasRowHeaders = grouped ? remainingHeaders.length > 0 : authoredRowHeaders
     const rowHeaderLabel = grouped && remainingHeaders.every(item => item.kind === 'text' && item.paragraphs.flat().every(run => /^=Fields!(?:Client_ProfileID|Client_RecordID)\.Value$/.test(run.value))) ? 'Client ID' : 'Group'
     const hasColumnHeaders = axes.columns.some(column => column.headers.length)
+    const sharedPrefix = sharedReportColumnHeaders(axes.columns)
+    const sharedHeaders = sharedPrefix.some(header => visibleItems(header.member.header, header.context)) ? sharedPrefix : []
     // Some grouped RDLs hide their static heading text in the body. Preserve
     // its labels for PDF continuation pages without exposing hidden row values.
     const labelRow = authoredRowHeaders && !hasColumnHeaders ? table.rows.find((cells, i) => labelRows[i] && cells.filter(cell =>
@@ -111,9 +113,9 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
       item.kind === 'text' ? item.paragraphs.map(runs => runs.map(run => run.value).join('')).join(' ') : '').join(' ').trim())]
     const summarized = new Set<ExpressionContext>()
     return <section className={`legacy-report-section${grouped ? ' ovw-service-detail-section' : ''}`} data-report-layout={axes.columns.length + (hasRowHeaders ? 1 : 0) <= 4 || (hasRowHeaders && !context.globals?.ExpandDetails && axes.rows.length <= 8) ? 'compact' : 'wide'}><div className="legacy-report-scroll" role="region" aria-label={reportDatasetLabel(table.dataset)} tabIndex={0}><table style={style(table.style, context)}>
-      <caption className="legacy-report-section-name">{reportDatasetLabel(table.dataset)}</caption>
+      <caption className={sharedHeaders.length ? 'report-table-caption' : 'legacy-report-section-name'}>{sharedHeaders.length ? sharedHeaders.map((header, index) => <Fragment key={index}><HeaderText.Provider value={true}><ReportItems items={header.member.header} context={header.context} result={result} /></HeaderText.Provider>{'\n'}</Fragment>) : reportDatasetLabel(table.dataset)}</caption>
       {printHeaders && <thead className="report-group-head"><tr>{printHeaders.map((label, i) => <th scope="col" key={i}>{reportColumnLabel(label)}</th>)}</tr></thead>}
-      {hasColumnHeaders ? <thead><tr>{hasRowHeaders ? <th scope="col">{rowHeaderLabel}</th> : null}{axes.columns.map((column, index) => <th scope="col" key={index}>{column.headers.map((header, position) => <HeaderText.Provider key={position} value={true}><ReportItems items={header.member.header} context={header.context} result={result} /></HeaderText.Provider>)}</th>)}</tr></thead> : null}
+      {hasColumnHeaders ? <thead><tr>{hasRowHeaders ? <th scope="col">{rowHeaderLabel}</th> : null}{axes.columns.map((column, index) => <th scope="col" key={index}>{column.headers.slice(sharedHeaders.length).map((header, position) => <HeaderText.Provider key={position} value={true}><ReportItems items={header.member.header} context={header.context} result={result} /></HeaderText.Provider>)}</th>)}</tr></thead> : null}
       <tbody>{(printAllPages ? axes.rows : axes.rows.slice(currentPage * 500, currentPage * 500 + 500)).map((row, rowPosition) => {
         let skip = 0
         const summaryRows = groupSummaries.flatMap(summary => {

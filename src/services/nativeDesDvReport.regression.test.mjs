@@ -397,7 +397,7 @@ test('all native dataset field contracts and seven RDL sections render without a
   for (const dataset of report.datasets) for (const row of rows(result, dataset.name)) for (const field of dataset.fields.filter((field) => field.source)) assert.ok(Object.keys(row).some((key) => key.toLowerCase() === field.source.toLowerCase()), dataset.name + ': ' + field.source)
   const View = load('LegacyReportView').default
   const html = renderToStaticMarkup(React.createElement(View, { report, result, parameters: { ReportPeriodStart: '2026-09-01', ReportPeriodEnd: '2026-09-30' } }))
-  assert.equal((html.match(/legacy-report-section-name/g) || []).length, 7)
+  assert.equal((html.match(/<caption\b/g) || []).length, 7, 'Keep every section caption, including promoted shared matrix headings')
   assert.doesNotMatch(html, /needs review|Dataset .* unavailable|expression needs review|No zero totals/i)
   assert.match(html, /DV Outreach/); assert.match(html, /Bed Nights/); assert.match(html, /Exited/)
   for (const item of report.items) {

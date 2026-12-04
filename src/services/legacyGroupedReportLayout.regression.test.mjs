@@ -24,7 +24,7 @@ function load(file) {
   } })
   return module.exports
 }
-const { legacyGroupSummaries } = load('legacyGroupLayout.ts')
+const { legacyGroupSummaries, sharedReportColumnHeaders } = load('legacyGroupLayout.ts')
 const { evaluateRdl, rdlEvidenceRows } = load('rdlExpressions.ts')
 const { prepareNativeDesDvReport } = load('nativeDesDvPlan.ts')
 const View = load('LegacyReportView.tsx').default
@@ -148,4 +148,37 @@ test('annual and monthly matrices stay unchanged, and unknown category layouts u
   const acjc = structuredClone(catalog.reports.find(report => report.id === 'acjc-caafa-shelter-annual-report-v25-0').items.find(item => item.name === 'Tablix2'))
   legacyGroupSummaries(acjc)[0].item.paragraphs[0][0].value += ' & "Additional total"'
   assert.equal(legacyGroupSummaries(acjc).length, 0)
+})
+
+
+test('shared matrix ancestors become one caption while leaf headings and every value remain', () => {
+  const full = prepareNativeDesDvReport(catalog.reports.find(report => report.id === 'des-dv-monthly-report-exhibit-e-v26-0'))
+  const table = full.items.find(item => item.kind === 'table')
+  const rows = [base(1), base(2, 'Faith House')]
+  const { reportTableAxes } = load('rdlLayout.ts')
+  const axes = reportTableAxes(table, rows, { rows, parameters: {}, scopes: { [table.dataset]: rows }, globals: {} })
+  const shared = sharedReportColumnHeaders(axes.columns)
+  assert.equal(shared.length, 2)
+  const report = { ...full, items: [table] }
+  const html = renderToStaticMarkup(React.createElement(View, { report, parameters: {}, result: { generatedAt: '2026-12-04', warnings: [], displayIds: {}, datasets: { [table.dataset]: { rows } } } }))
+  const caption = html.match(/<caption class="report-table-caption">([\s\S]*?)<\/caption>/)?.[1] || ''
+  assert.match(caption, /Shelter &amp; TH/)
+  assert.match(caption, /Section A\/H - People Served/)
+  const head = html.match(/<thead>([\s\S]*?)<\/thead>/)?.[1] || ''
+  assert.doesNotMatch(head, /Shelter &amp; TH|Section A\/H/)
+  for (const leaf of ['TANF Eligibility', 'DVSTOP', 'Faith House', 'Total']) assert.ok(head.includes(leaf), leaf)
+  assert.equal((head.match(/<th /g) || []).length, axes.columns.length)
+  assert.ok(caption.replace(/<[^>]*>/g, '').includes('\n'), 'PDF caption parts keep literal word boundaries')
+})
+
+test('different matrix contexts, single leaves and unrelated headings are never collapsed', () => {
+  const context = { rows: [], parameters: {}, scopes: {} }, member = { header: [] }
+  const shared = { member, context }, leafA = { member: { header: [] }, context }, leafB = { member: { header: [] }, context }
+  assert.equal(sharedReportColumnHeaders([{ headers: [shared, leafA] }, { headers: [shared, leafB] }]).length, 1)
+  assert.equal(sharedReportColumnHeaders([{ headers: [shared] }, { headers: [shared] }]).length, 0, 'Keep each leaf heading')
+  assert.equal(sharedReportColumnHeaders([{ headers: [shared, leafA] }]).length, 0)
+  assert.equal(sharedReportColumnHeaders([{ headers: [shared, leafA] }, { headers: [{ member, context: { ...context } }, leafB] }]).length, 0)
+  assert.equal(sharedReportColumnHeaders([{ headers: [shared, leafA] }, { headers: [leafB] }]).length, 0)
+  const nested = { member: { header: [{ kind: 'table' }] }, context }
+  assert.equal(sharedReportColumnHeaders([{ headers: [nested, leafA] }, { headers: [nested, leafB] }]).length, 0, 'Do not move an embedded table into a caption')
 })

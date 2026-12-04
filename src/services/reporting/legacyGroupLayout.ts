@@ -1,4 +1,5 @@
 import { ovwDqSummary } from './ovwReportLayout'
+import type { AxisLeaf } from './rdlLayout'
 import type { ReportItem, ReportMember, TableItem, TextItem } from './reportTypes'
 
 export type LegacyGroupSummary = NonNullable<ReturnType<typeof ovwDqSummary>> & { headingItems?: ReportItem[] }
@@ -61,4 +62,15 @@ export function legacyGroupSummaries(table: TableItem): LegacyGroupSummary[] {
     return [{ member: category.member, item: category.item, metrics: [], omittedItems, headingItems: [category.item] }]
   }
   return []
+}
+
+// Only identical authored ancestors can become a common table heading. Keep at
+// least one leaf header per column, including when all visible text looks alike.
+export function sharedReportColumnHeaders(columns: Pick<AxisLeaf, 'headers'>[]) {
+  if (columns.length < 2) return []
+  const first = columns[0].headers
+  const limit = Math.min(...columns.map(column => column.headers.length)) - 1
+  let shared = 0
+  while (shared < limit && first[shared].member.header.every(item => item.kind === 'text') && columns.every(column => column.headers[shared].member === first[shared].member && column.headers[shared].context === first[shared].context)) shared++
+  return first.slice(0, shared)
 }
