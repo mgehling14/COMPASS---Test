@@ -816,3 +816,7 @@
   .reporting-workspace .legacy-report-output table :is(td,th[scope="row"]) [style*="background-color:"] { background: transparent !important; }
   .reporting-workspace .sasp-muskie-total > :is(td,th) { font-weight: 600; border-top: 1px solid var(--report-line); }
 }
+
+@media screen {
+  .reporting-workspace .legacy-report-section.report-panel { margin: 0; }
+}
