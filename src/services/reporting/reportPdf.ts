@@ -27,7 +27,7 @@ export async function generateReportPdf(input: ReportPdfInput): Promise<Blob> {
     { format: 'tabloid', width: 1224 }, { format: 'a2', width: 1683.78 },
     { format: 'a1', width: 2383.94 }, { format: 'a0', width: 3370.39 },
   ]
-  const neededWidth = widest * 54 + 2 * margin
+  const neededWidth = widest * 68 + 2 * margin
   const format = landscape ? formats.find(candidate => candidate.width >= neededWidth)?.format || 'a0' : 'letter'
   const pdf = new jsPDF({ orientation: landscape ? 'landscape' : 'portrait', unit: 'pt', format, compress: true, putOnlyUsedFonts: true })
   pdf.setProperties({ title: input.title, subject: input.subtitle, author: 'A New Leaf', creator: 'Compass' })
@@ -101,10 +101,17 @@ export async function generateReportPdf(input: ReportPdfInput): Promise<Blob> {
       const continuation = section.title + ' (continued)'
       const continuationHeight = section.title ? lineHeight(continuation, 9, true, 12) + 5 : 0
       let firstPage: number
+      // Record IDs and displayed dates are atomic even inside a grouped label.
+      // Reserve their measured width while allowing surrounding prose to wrap.
+      font(9, false, ink)
+      const columnStyles = Object.fromEntries(Array.from({ length: count }, (_, column) => {
+        const tokens = rows.flatMap(row => (row[column] || '').match(/\b(?:[A-Z]{2,6}-\d+|\d{2}\/\d{2}\/\d{4})\b/g) || [])
+        return [column, tokens.length ? { minCellWidth: Math.max(...tokens.map(token => pdf.getTextWidth(token))) + 11 } : {}]
+      }))
       const table = layoutTable(pdf, {
         head: headers.length ? [Array.from({ length: count }, (_, column) => headers[column] || '')] : [],
         body: rows.map(row => Array.from({ length: count }, (_, column) => row[column] ?? '')),
-        tableWidth: usable, horizontalPageBreak: false,
+        tableWidth: usable, horizontalPageBreak: false, columnStyles,
         startY: y,
         margin: { left: margin, right: margin, top: contentTop + continuationHeight, bottom: footerSpace },
         theme: 'plain', showHead: 'everyPage', rowPageBreak: 'avoid',

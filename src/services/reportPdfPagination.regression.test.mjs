@@ -121,3 +121,37 @@ test('very wide detail chooses a larger landscape sheet with one complete column
     await task.destroy()
   }
 })
+
+
+test('wide OVW-style grouped records keep complete IDs and dates on one text line', async () => {
+  const headers = ['Group', 'Client Name', 'Program Start Date', 'Program End Date', 'Race/Ethnicity', 'Gender', 'Age Group', 'Client Special Classification', 'Disability', 'Relationship To Abuser', 'Victim Type', 'Exit Destination', 'OVW Service Status']
+  const rows = ['CP-045366', 'CP-045377'].map((id, index) => [
+    'DVSTOP\n# of Distinct Clients: 2\n' + id,
+    index ? 'Kimberly Example' : 'Kathy Examplelongname', '11/18/2026', '11/30/2026',
+    'Black or African American', 'Female', '76 to 84',
+    '0-Victims with Disabilities: Cognitive/Physical/Mental', 'Disabled',
+    'Current or Former Spouse or Intimate Partner', 'Domestic Violence',
+    'Emergency shelter including hotel/motel voucher or Host Home Shelter', 'Fully Served',
+  ])
+  const blob = await module.exports.generateReportPdf({ title: 'OVW DQ', subtitle: '', sections: [{ title: 'Clients Served', headers, rows }] })
+  const task = getDocument({ data: new Uint8Array(await blob.arrayBuffer()), useSystemFonts: false })
+  const doc = await task.promise
+  try {
+    assert.equal(doc.numPages, 1)
+    const page = await doc.getPage(1)
+    assert.ok(page.view[2] >= 1008, 'OVW detail needs a wider sheet than Letter')
+    const { items } = await page.getTextContent()
+    for (const token of ['CP-045366', 'CP-045377', '11/18/2026', '11/30/2026']) {
+      assert.ok(items.some(item => item.str === token), token + ' must not wrap its final digits')
+    }
+    const text = items.map(item => item.str).join(' ')
+    assert.doesNotMatch(text, /Columns \d/)
+    for (const item of items.filter(item => item.str?.trim())) {
+      const [x, y] = item.transform.slice(-2)
+      assert.ok(x >= 39 && x + item.width <= page.view[2] - 39, item.str + ' exceeds margins')
+      assert.ok(y >= 20 && y < page.view[3] - 20)
+    }
+  } finally {
+    await task.destroy()
+  }
+})
