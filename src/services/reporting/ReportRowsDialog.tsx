@@ -18,6 +18,7 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [page, setPage] = useState(0)
+  const [search, setSearch] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [sort, setSort] = useState<{ key: string; asc: boolean } | null>(null)
   useEffect(() => {
@@ -30,16 +31,24 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
   const compact = [...preferred.flatMap(label => allFields.filter(field => heading(field) === label)), ...allFields]
   const fields = expanded || data.columns || allFields.length <= 12 ? allFields : [...new Set(compact)].slice(0, 12)
   const rows = useMemo(() => {
-    if (!sort) return data.rows
+    const query = search.trim().toLocaleLowerCase()
+    const matching = query ? data.rows.filter(row => Object.values(row).some(value => {
+      const text = String(value ?? '')
+      return (displayIds[text.toLowerCase()] || reportDateDisplay(text)).toLocaleLowerCase().includes(query)
+    })) : data.rows
+    if (!sort) return matching
     const value = (row: ReportRow) => String(row[sort.key] ?? '')
-    return [...data.rows].sort((a, b) => compare.compare(displayIds[value(a)] ?? value(a), displayIds[value(b)] ?? value(b)) * (sort.asc ? 1 : -1))
-  }, [sort, data, displayIds])
+    return [...matching].sort((a, b) => compare.compare(displayIds[value(a)] ?? value(a), displayIds[value(b)] ?? value(b)) * (sort.asc ? 1 : -1))
+  }, [sort, data, displayIds, search])
   return <dialog ref={dialog} onCancel={close} className="report-record-dialog" aria-labelledby="report-rows-heading">
     <header><h2 id="report-rows-heading">{data.title}</h2><button type="button" className="secondary" onClick={close}>Close</button></header>
     {data.grain === 'calculation' && <p className="hint">These are the dataset rows used by this report formula. A record ID opens its Compass record. Some historical queries return a subtotal without its individual record IDs. Multiple rows can support one distinct count.</p>}
-    <p>{rows.length ? `Rows ${page * 50 + 1}–${Math.min((page + 1) * 50, rows.length)} of ${rows.length.toLocaleString()}` : 'No contributing records.'}</p>
+    <label className="report-record-search">Find a record
+      <input type="search" value={search} placeholder="Client, program, record ID or date" onChange={event => { setSearch(event.target.value); setPage(0) }} />
+    </label>
+    <p>{rows.length ? `Rows ${page * 50 + 1}–${Math.min((page + 1) * 50, rows.length)} of ${rows.length.toLocaleString()}` : search ? 'No records match your search.' : 'No contributing records.'}</p>
     {!data.columns && allFields.length > 12 && <button type="button" className="secondary" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? 'Show key columns' : `Show all ${allFields.length} columns`}</button>}
-    {rows.length > 0 && <div className="legacy-report-scroll quarterly-detail-grid"><table><thead><tr>{fields.map(field => <th key={field} scope="col" aria-sort={sort?.key === field ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
+    {rows.length > 0 && <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(field => <th key={field} scope="col" aria-sort={sort?.key === field ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => { setSort({ key: field, asc: sort?.key === field ? !sort.asc : true }); setPage(0) }}>{heading(field)} <span aria-hidden="true">{sort?.key === field ? (sort.asc ? '↑' : '↓') : '↕'}</span></button></th>)}</tr></thead>
       <tbody>{rows.slice(page * 50, (page + 1) * 50).map((row, index) => <tr key={index}>{fields.map(field => {
         const value = String(row[field] ?? '')

@@ -28,7 +28,16 @@ export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
 }) {
   const [page, setPage] = useState(0)
   const [sort, setSort] = useState<{ key: string; ascending: boolean } | null>(null)
-  const rows = useMemo(() => detail.rows, [detail])
+  const [search, setSearch] = useState('')
+  const searchable = useMemo(() => detail.rows.map(row => ({
+    row,
+    text: Object.values({ ...result.recordContext?.(row), ...row })
+      .map(value => reportDateDisplay(value)).join(' ').toLocaleLowerCase(),
+  })), [detail, result])
+  const rows = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase()
+    return query ? searchable.filter(entry => entry.text.includes(query)).map(entry => entry.row) : detail.rows
+  }, [search, searchable, detail])
   const contextual = (row: ReportRow) => ({ ...result.recordContext?.(row), ...row })
   const ordered = useMemo(() => {
     if (!sort) return rows
@@ -37,13 +46,17 @@ export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
   }, [rows, sort, result])
   const visible = ordered.slice(page * pageSize, (page + 1) * pageSize).map(contextual)
   const fields = columns.filter(c => ['ClientRecordID', 'Program', 'SourceRecordID', 'QualifyingDate', 'Contribution'].includes(c.key) || (result.recordContext && ['ClientName', 'DateOfBirth', 'ProgramStart', 'ProgramEnd'].includes(c.key)) || rows.some(r => r[c.key] != null && r[c.key] !== ''))
-  if (!rows.length) return <p>No contributing records in this period.</p>
+  if (!detail.rows.length) return <p>No contributing records in this period.</p>
   return <>
-    <div className="quarterly-pager"><span>Rows {page * pageSize + 1}–{Math.min((page + 1) * pageSize, rows.length)} of {rows.length.toLocaleString()}</span>
+    <label className="report-record-search">Find a record
+      <input type="search" value={search} placeholder="Client, program, record ID or date" onChange={event => { setSearch(event.target.value); setPage(0) }} />
+    </label>
+    {!rows.length && <p role="status">No records match your search.</p>}
+    <div className="quarterly-pager"><span>Rows {rows.length ? page * pageSize + 1 : 0}–{Math.min((page + 1) * pageSize, rows.length)} of {rows.length.toLocaleString()}</span>
       {rows.length > pageSize && <><button type="button" className="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous page</button>
         <button type="button" className="secondary" disabled={(page + 1) * pageSize >= rows.length} onClick={() => setPage(page + 1)}>Next page</button></>}
     </div>
-    <div className="legacy-report-scroll quarterly-detail-grid"><table><thead><tr>{fields.map(c => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.ascending ? 'ascending' : 'descending') : 'none'}>
+    <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(c => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.ascending ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => { setSort({ key: c.key, ascending: sort?.key === c.key ? !sort.ascending : true }); setPage(0) }}>{c.label} <span aria-hidden="true">{sort?.key === c.key ? (sort.ascending ? '↑' : '↓') : '↕'}</span></button>
     </th>)}</tr></thead><tbody>{visible.map((r, i) => <tr key={i}>{fields.map(c => {
       const value = r[c.key], target = c.target?.(r)

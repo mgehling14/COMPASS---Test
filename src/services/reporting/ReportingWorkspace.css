@@ -616,3 +616,24 @@
     border-bottom: 1px solid var(--report-line);
   }
 }
+
+@media screen {
+  .reporting-workspace .report-record-search {
+    display: grid; gap: .35rem; margin: 1rem 0 .5rem;
+    max-width: 32rem; font-size: .85rem; font-weight: 600;
+  }
+  .reporting-workspace .report-record-search input {
+    width: 100%; box-sizing: border-box; min-height: 2.75rem;
+    padding: .6rem .75rem; border: 1px solid var(--report-control-line);
+    border-radius: 8px; background: var(--report-surface);
+    color: var(--report-ink); font: inherit; font-weight: 400;
+  }
+  .reporting-workspace :is(.quarterly-detail-grid, .report-record-dialog) th button {
+    display: flex; width: 100%; align-items: center; gap: .5rem;
+    justify-content: space-between; text-align: left; min-height: 2rem;
+  }
+  .reporting-workspace :is(.quarterly-detail-grid, .report-record-dialog) th[aria-sort="ascending"],
+  .reporting-workspace :is(.quarterly-detail-grid, .report-record-dialog) th[aria-sort="descending"] {
+    box-shadow: inset 0 -2px var(--report-accent);
+  }
+}
