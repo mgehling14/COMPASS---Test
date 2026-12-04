@@ -32,7 +32,7 @@ export default function ReportRecordDialog({ access, id, close }: { access?: Rep
     return () => element?.close()
   }, [])
   return <dialog className="report-record-dialog" ref={dialog} onCancel={close} aria-labelledby="report-record-heading">
-    <header><h2 id="report-record-heading">{access?.label || 'Record'}</h2><button type="button" className="report-action-link report-record-back" aria-label="Back to records" onClick={close} autoFocus><ReportActionIcon name="back" /><span>Records</span></button></header>
+    <header><h2 id="report-record-heading">{access?.label || 'Record'}</h2><button type="button" className="report-action report-action-link report-record-back" aria-label="Back to records" onClick={close} autoFocus><ReportActionIcon name="back" /><span>Records</span></button></header>
     {access ? <RecordDetails key={id} access={access} id={id} /> : <p role="alert">Your role does not have access to this record.</p>}
   </dialog>
 }

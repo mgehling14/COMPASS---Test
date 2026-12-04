@@ -1,3 +1,4 @@
+@import './OvwServiceSummary.css';
 /* Keep report sections stacked; shared panel grid spans must not create implicit columns. */
 .legacy-reports.hub-card { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .legacy-reports > * { grid-column: 1 / -1; min-width: 0; }

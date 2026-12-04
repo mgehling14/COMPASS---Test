@@ -31,6 +31,7 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
     return () => element?.close()
   }, [])
   const allFields = useMemo(() => (data.columns || [...new Set(data.rows.flatMap(Object.keys))]).filter(key => !key.startsWith('__')), [data])
+  const numericFields = useMemo(() => new Set(allFields.filter(field => data.rows.some(row => typeof row[field] === 'number'))), [allFields, data])
   const preferred = ['Client ID', 'First name', 'Last name', 'Client name', 'Client DOB', 'Program name', 'Program', 'Enrollment ID', 'Program start date', 'Program end date', 'Service date', 'Service ID', 'Source record']
   const compact = [...preferred.flatMap(label => allFields.filter(field => heading(field) === reportColumnLabel(label))), ...allFields]
   const fields = expanded || data.columns || allFields.length <= 12 ? allFields : [...new Set(compact)].slice(0, 12)
@@ -53,18 +54,18 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
       <input type="search" value={search} placeholder="Client, program, record ID or date" onChange={event => { setSearch(event.target.value); setPage(0) }} />
     </label>
     <div className="report-record-actions">
-      {search && <button type="button" className="report-action-link" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
+      {search && <button type="button" className="report-action report-action-link" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
       <details className="report-download-menu" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}><summary><ReportActionIcon name="download" /><span>Download</span></summary><div>
-        <button type="button" className="report-action-link" aria-label="Download all rows" disabled={!data.rows.length} onClick={() => downloadReportRows(data.rows, reportFilename(data.title, '', 'All rows'), displayIds)}>All rows</button>
-        {search && <button type="button" className="report-action-link" aria-label="Download filtered rows" disabled={!rows.length} onClick={() => downloadReportRows(rows, reportFilename(data.title, '', 'Filtered rows'), displayIds)}>Matching rows</button>}
+        <button type="button" className="report-action report-action-link" aria-label="Download all rows" disabled={!data.rows.length} onClick={() => downloadReportRows(data.rows, reportFilename(data.title, '', 'All rows'), displayIds)}>All rows</button>
+        {search && <button type="button" className="report-action report-action-link" aria-label="Download filtered rows" disabled={!rows.length} onClick={() => downloadReportRows(rows, reportFilename(data.title, '', 'Filtered rows'), displayIds)}>Matching rows</button>}
       </div></details>
     </div>
     <p className="hint" role="status">{rows.length.toLocaleString()} matching records of {data.rows.length.toLocaleString()} total</p>
     </div>
     <div className="report-drilldown-meta"><p>{rows.length ? `Rows ${page * 50 + 1}–${Math.min((page + 1) * 50, rows.length)} of ${rows.length.toLocaleString()}` : search ? 'No records match your search.' : 'No contributing records.'}</p>
-    {!data.columns && allFields.length > 12 && <button type="button" className="report-action-link report-column-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><ReportActionIcon name="columns" /><span>{expanded ? 'Key columns' : `All ${allFields.length} columns`}</span></button>}
+    {!data.columns && allFields.length > 12 && <button type="button" className="report-action report-action-link report-column-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><ReportActionIcon name="columns" /><span>{expanded ? 'Key columns' : `All ${allFields.length} columns`}</span></button>}
     </div>
-    {rows.length > 0 && <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(field => <th key={field} scope="col" aria-sort={sort?.key === field ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
+    {rows.length > 0 && <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(field => <th key={field} scope="col" className={numericFields.has(field) ? 'report-number' : undefined} aria-sort={sort?.key === field ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => { setSort({ key: field, asc: sort?.key === field ? !sort.asc : true }); setPage(0) }}>{heading(field)} <span aria-hidden="true">{sort?.key === field ? (sort.asc ? '↑' : '↓') : '↕'}</span></button></th>)}</tr></thead>
       <tbody>{rows.slice(page * 50, (page + 1) * 50).map((row, index) => <tr key={index}>{fields.map(field => {
         const value = String(row[field] ?? '')

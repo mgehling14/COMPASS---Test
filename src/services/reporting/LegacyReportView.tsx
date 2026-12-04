@@ -2,10 +2,10 @@ import ReportActionIcon from './ReportActionIcon'
 import { reportColumnLabel } from './reportColumnLabels'
 import { reportDatasetLabel } from './reportLabels'
 import { reportDateDisplay, reportTimestampDisplay } from './reportDateDisplay'
-import { Component, createContext, useContext, useMemo, useState, type ReactNode } from 'react'
+import { Component, Fragment, createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { evaluateRdl, formatReportValue, rdlEvidenceRows } from './rdlExpressions'
 import { intersectReportCell, reportTableAxes } from './rdlLayout'
-import { prepareOvwReportLayout } from './ovwReportLayout'
+import { ovwServiceSummary, prepareOvwReportLayout } from './ovwReportLayout'
 import type { ExpressionContext, LegacyReport, LegacyReportResult, ReportItem, ReportStyle, TableItem, TextItem } from './reportTypes'
 
 import { reportRecordTarget } from './reportRecordTarget'
@@ -42,6 +42,20 @@ function ItemText({ item, context, result }: { item: TextItem; context: Expressi
   })}</div>)}</div>
 }
 
+function OvwServiceSummary({ summary, context, result }: { summary: NonNullable<ReturnType<typeof ovwServiceSummary>>; context: ExpressionContext; result: LegacyReportResult }) {
+  const actions = useContext(InspectRows)
+  const printAllPages = useContext(PrintAllPages)
+  // PDF extraction keeps the authored labels and separators, once per program.
+  if (printAllPages) return <div className="ovw-service-summary-print">{evaluateRdl(summary.item.paragraphs[0][0].value, context) as string}</div>
+  return <div className="ovw-service-summary"><p>Service counts can include the same client more than once.</p><dl>{summary.metrics.map(metric => {
+    const displayed = formatReportValue(evaluateRdl(metric.expression, context))
+    return <div key={metric.expression}><dt>{metric.label}: </dt><dd>{actions ? <button type="button" className="report-value-link" aria-label={`View contributing rows for ${metric.label}, ${displayed}`} onClick={() => {
+      const rows = rdlEvidenceRows(metric.expression, context)
+      actions.inspect({ title: metric.label, grain: 'calculation', rows: result.expandCalculationRows?.(rows, metric.expression) ?? rows })
+    }}>{displayed}</button> : displayed}{'\n'}</dd></div>
+  })}</dl></div>
+}
+
 function visibleItems(items: ReportItem[], context: ExpressionContext): boolean {
   return items.some(item => {
     if (item.kind !== 'text') return true
@@ -60,6 +74,7 @@ function ReportItems({ items, context, result }: { items: ReportItem[]; context:
 function ReportTable({ table, context, result }: { table: TableItem; context: ExpressionContext; result: LegacyReportResult }) {
   const printAllPages = useContext(PrintAllPages)
   const [page, setPage] = useState(0)
+  const ovwSummary = useMemo(() => ovwServiceSummary(table), [table])
   const labelRows = useMemo(() => table.rows.map(cells => cells.every(cell =>
     cell.items.every(item => item.kind === 'text' && item.paragraphs.every(runs => runs.every(run => !run.value.startsWith('=')))))),
   [table])
@@ -81,24 +96,32 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
       cell.items.some(item => item.kind === 'text' && item.paragraphs.some(runs => runs.some(run => run.value.trim())))).length > 1) : undefined
     const printHeaders = labelRow && ['Group', ...axes.columns.map(column => (labelRow[column.index]?.items || []).map(item =>
       item.kind === 'text' ? item.paragraphs.map(runs => runs.map(run => run.value).join('')).join(' ') : '').join(' ').trim())]
-    return <section className="legacy-report-section" data-report-layout={axes.columns.length + (hasRowHeaders ? 1 : 0) <= 4 || (hasRowHeaders && !context.globals?.ExpandDetails && axes.rows.length <= 8) ? 'compact' : 'wide'}><div className="legacy-report-scroll" role="region" aria-label={reportDatasetLabel(table.dataset)} tabIndex={0}><table style={style(table.style, context)}>
+    const summarized = new Set<ExpressionContext>()
+    return <section className={`legacy-report-section${ovwSummary ? ' ovw-service-detail-section' : ''}`} data-report-layout={axes.columns.length + (hasRowHeaders ? 1 : 0) <= 4 || (hasRowHeaders && !context.globals?.ExpandDetails && axes.rows.length <= 8) ? 'compact' : 'wide'}><div className="legacy-report-scroll" role="region" aria-label={reportDatasetLabel(table.dataset)} tabIndex={0}><table style={style(table.style, context)}>
       <caption className="legacy-report-section-name">{reportDatasetLabel(table.dataset)}</caption>
       {printHeaders && <thead className="report-group-head"><tr>{printHeaders.map((label, i) => <th scope="col" key={i}>{reportColumnLabel(label)}</th>)}</tr></thead>}
       {hasColumnHeaders ? <thead><tr>{hasRowHeaders ? <th scope="col">Group</th> : null}{axes.columns.map((column, index) => <th scope="col" key={index}>{column.headers.map((header, position) => <HeaderText.Provider key={position} value={true}><ReportItems items={header.member.header} context={header.context} result={result} /></HeaderText.Provider>)}</th>)}</tr></thead> : null}
       <tbody>{(printAllPages ? axes.rows : axes.rows.slice(currentPage * 500, currentPage * 500 + 500)).map((row, rowPosition) => {
         let skip = 0
+        const summaryHeader = ovwSummary && row.headers.find(header => header.member === ovwSummary.member)
+        const showSummary = summaryHeader && !summarized.has(summaryHeader.context)
+        if (summaryHeader) summarized.add(summaryHeader.context)
+        const summaryHeading = summaryHeader ? row.headers.slice(0, row.headers.indexOf(summaryHeader)) : []
+        const bodyHeaders = ovwSummary ? row.headers.map(header => ({ ...header, member: { ...header.member, header: header.member.header.filter(item => item !== ovwSummary.item && !(item.kind === 'text' && item.paragraphs.flat().every(run => run.value === 'OVW Service Toggle'))) } })) : row.headers
+        // The OVW detail column labels already appear in the visible thead.
+        const skipLabels = ovwSummary && labelRows[row.index]
         const summaryOnly = hasRowHeaders && !axes.columns.some(column => {
           const cell = table.rows[row.index]?.[column.index]
           return cell && visibleItems(cell.items, intersectReportCell(row, column, axes.context))
         })
-        return <tr key={rowPosition} data-report-labels={(!hasRowHeaders && labelRows[row.index]) || undefined} data-report-summary={summaryOnly || undefined}>{hasRowHeaders ? <th scope="row" colSpan={summaryOnly ? axes.columns.length + 1 : undefined}>{row.headers.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}</th> : null}{!summaryOnly && axes.columns.map((column, columnPosition) => {
+        return <Fragment key={rowPosition}>{showSummary && <tr data-report-summary className="ovw-service-summary-row"><th scope="row" colSpan={axes.columns.length + 1}><div className="ovw-service-summary-content">{summaryHeading.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}<OvwServiceSummary summary={ovwSummary!} context={summaryHeader.context} result={result} /></div></th></tr>}{!skipLabels && <tr data-report-labels={(!hasRowHeaders && labelRows[row.index]) || undefined} data-report-summary={summaryOnly || undefined}>{hasRowHeaders ? <th scope="row" colSpan={summaryOnly ? axes.columns.length + 1 : undefined}>{bodyHeaders.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}</th> : null}{!summaryOnly && axes.columns.map((column, columnPosition) => {
           if (skip) { skip--; return null }
           const cell = table.rows[row.index]?.[column.index]
           if (!cell) throw new Error('RDL body and group hierarchy do not align.')
           skip = cell.colSpan - 1
           const current = intersectReportCell(row, column, axes.context)
           return <td key={columnPosition} colSpan={cell.colSpan} rowSpan={cell.rowSpan}><HeaderText.Provider value={labelRows[row.index]}><ReportItems items={cell.items} context={current} result={result} /></HeaderText.Provider></td>
-        })}</tr>
+        })}</tr>}</Fragment>
       })}</tbody>
     </table></div>{!axes.rows.length ? <p className="hint">No matching detail rows for this section.</p> : null}{!printAllPages && axes.rows.length > 500 ? <><div className="legacy-report-actions report-pager"><button type="button" className="report-action" aria-label="Previous detail page" title="Previous page" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}><ReportActionIcon name="back" /></button><span>Page {currentPage + 1} of {pageCount} • {axes.rows.length.toLocaleString()} grouped/detail rows</span><button type="button" className="report-action" aria-label="Next detail page" title="Next page" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}><ReportActionIcon name="next" /></button></div><p className="legacy-report-unavailable">Aggregates use all records; detail pages show 500 rows at a time. Download the full dataset for the complete detail list. The report PDF includes all pages of these rows.</p></> : null}</section>
   } catch (error) { return <section className="legacy-report-unavailable"><h4>{reportDatasetLabel(table.dataset)}</h4><p>Layout/calculation needs review: {String((error as Error)?.message || error)}</p></section> }

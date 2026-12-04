@@ -51,6 +51,7 @@ export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
   const visible = ordered.slice(page * pageSize, (page + 1) * pageSize).map(contextual)
   const availableFields = columns.filter(c => ['ClientRecordID', 'Program', 'SourceRecordID', 'QualifyingDate', 'Contribution'].includes(c.key) || (result.recordContext && ['ClientName', 'DateOfBirth', 'ProgramStart', 'ProgramEnd'].includes(c.key)) || detail.rows.some(r => r[c.key] != null && r[c.key] !== ''))
   const fields = availableFields.filter(column => !hiddenColumns.includes(column.key))
+  const numericFields = useMemo(() => new Set(columns.filter(column => detail.rows.some(row => typeof row[column.key] === 'number')).map(column => column.key)), [detail])
   if (!detail.rows.length) return <p>No contributing records in this period.</p>
   return <>
     <div className="report-drilldown-toolbar">
@@ -58,10 +59,10 @@ export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
       <input type="search" value={search} placeholder="Client, program, record ID or date" onChange={event => { setSearch(event.target.value); setPage(0) }} />
     </label>
     <div className="report-record-actions">
-      {search && <button type="button" className="report-action-link" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
+      {search && <button type="button" className="report-action report-action-link" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
       <details className="report-download-menu" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}><summary><ReportActionIcon name="download" /><span>Download</span></summary><div>
-        <button type="button" className="report-action-link" aria-label="Download all rows" disabled={!detail.rows.length} onClick={() => downloadReportRows(detail.rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'All rows'), result.displayIds)}>All rows</button>
-        {search && <button type="button" className="report-action-link" aria-label="Download filtered rows" disabled={!rows.length} onClick={() => downloadReportRows(rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'Filtered rows'), result.displayIds)}>Matching rows</button>}
+        <button type="button" className="report-action report-action-link" aria-label="Download all rows" disabled={!detail.rows.length} onClick={() => downloadReportRows(detail.rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'All rows'), result.displayIds)}>All rows</button>
+        {search && <button type="button" className="report-action report-action-link" aria-label="Download filtered rows" disabled={!rows.length} onClick={() => downloadReportRows(rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'Filtered rows'), result.displayIds)}>Matching rows</button>}
       </div></details>
       <details className="report-column-chooser"><summary><ReportActionIcon name="columns" /><span>Columns ({fields.length})</span></summary><div>{availableFields.map(column => <label key={column.key}><input type="checkbox" checked={!hiddenColumns.includes(column.key)} disabled={fields.length === 1 && fields[0].key === column.key} onChange={event => setHiddenColumns(current => event.target.checked ? current.filter(key => key !== column.key) : [...current, column.key])} />{reportColumnLabel(column.label)}</label>)}</div></details>
     </div>
@@ -73,7 +74,7 @@ export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
         <button type="button" className="report-page-button" aria-label="Next page" title="Next page" disabled={(page + 1) * pageSize >= rows.length} onClick={() => setPage(page + 1)}><ReportActionIcon name="next" /></button></>}
     </div>
 
-    <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(c => <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.ascending ? 'ascending' : 'descending') : 'none'}>
+    <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(c => <th key={c.key} scope="col" className={numericFields.has(c.key) ? 'report-number' : undefined} aria-sort={sort?.key === c.key ? (sort.ascending ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => { setSort({ key: c.key, ascending: sort?.key === c.key ? !sort.ascending : true }); setPage(0) }}>{reportColumnLabel(c.label)} <span aria-hidden="true">{sort?.key === c.key ? (sort.ascending ? '↑' : '↓') : '↕'}</span></button>
     </th>)}</tr></thead><tbody>{visible.map((r, i) => <tr key={i}>{fields.map(c => {
       const value = r[c.key], target = c.target?.(r)

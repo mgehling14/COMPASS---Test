@@ -582,3 +582,47 @@ test('DQ cards use plain-language copy while the original calculation notes rema
   assert.match(html, /<details class="report-counting-basis"><summary>Counting basis<\/summary>/)
   assert.equal(html.includes(original), true, 'complete original calculation notes remain available inside Counting basis')
 })
+
+test('shared evidence and calculation tables mark numeric headings while keeping record IDs textual', () => {
+  const rows = [{ ClientRecordID: '0002', Contribution: 2 }, { ClientRecordID: '0010', Contribution: 10 }]
+  const hooks = hookHarness()
+  const Evidence = moduleLoader({ react: hooks.react })('QuarterlyEvidenceTable').QuarterlyEvidenceTable
+  const evidence = hooks.render(Evidence, { detail: { title: 'Services', rows }, result: { displayIds: {}, quarterly: { period: {} } } })
+  const dialogHooks = hookHarness()
+  const Dialog = moduleLoader({ react: dialogHooks.react })('ReportRowsDialog').default
+  const dialog = dialogHooks.render(Dialog, { data: { title: 'Calculation details', rows }, displayIds: {}, close: () => {} })
+  for (const tree of [evidence, dialog]) {
+    const html = renderToStaticMarkup(tree)
+    assert.match(html, /<th scope="col" class="report-number" aria-sort="none"><button[^>]*>Contribution/)
+    assert.match(html, /<th scope="col" aria-sort="none"><button[^>]*>Client (?:Record )?ID/)
+    assert.match(html, /<td class="report-number">2<\/td>/)
+    assert.equal(button(tree, 'Download all rows').props.className, 'report-action report-action-link')
+  }
+})
+
+
+test('record navigation keeps the breadcrumb icon and label in the shared compact action', () => {
+  const hooks = hookHarness()
+  const Dialog = moduleLoader({ react: hooks.react })('ReportRecordDialog').default
+  let closed = false
+  const view = hooks.render(Dialog, { id: 'example', close: () => { closed = true } })
+  const back = button(view, 'Back to records')
+  assert.equal(back.props.className, 'report-action report-action-link report-record-back')
+  assert.match(renderToStaticMarkup(back), /class="report-action-icon"[\s\S]*<span>Records<\/span>/)
+  back.props.onClick()
+  assert.equal(closed, true)
+})
+
+
+test('legacy calculation column toggle uses the same inline icon action as other drilldown tools', () => {
+  const hooks = hookHarness()
+  const Dialog = moduleLoader({ react: hooks.react })('ReportRowsDialog').default
+  const row = Object.fromEntries(Array.from({ length: 13 }, (_, index) => ['Field' + index, 'Value']))
+  const view = hooks.render(Dialog, { data: { title: 'Calculation details', rows: [row] }, displayIds: {}, close: () => {} })
+  const toggle = button(view, 'All 13 columns')
+  assert.equal(toggle.props.className, 'report-action report-action-link report-column-toggle')
+  assert.equal(toggle.props['aria-expanded'], false)
+  toggle.props.onClick()
+  const expanded = hooks.render(Dialog, { data: { title: 'Calculation details', rows: [row] }, displayIds: {}, close: () => {} })
+  assert.equal(button(expanded, 'Key columns').props['aria-expanded'], true)
+})
