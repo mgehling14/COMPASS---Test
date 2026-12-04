@@ -507,3 +507,37 @@
     .reporting-workspace .legacy-report-output table :is(th, td) { padding: .55rem .65rem; }
   }
 }
+
+@media screen {
+  .reporting-workspace .legacy-report-output table {
+    width: 100%;
+    table-layout: auto;
+  }
+  .reporting-workspace .legacy-report-output table :is(th, td) {
+    height: auto;
+    box-sizing: border-box;
+    vertical-align: middle;
+  }
+  .reporting-workspace .quarterly-output table .quarterly-number {
+    width: 1%;
+    min-width: 6.5rem;
+    text-align: right;
+  }
+  .reporting-workspace .quarterly-output table td.quarterly-number {
+    white-space: nowrap;
+  }
+  .reporting-workspace .quarterly-output table th.quarterly-number {
+    white-space: normal;
+    line-height: 1.35;
+  }
+  .reporting-workspace .quarterly-output table :is(th, td):first-child {
+    min-width: 10rem;
+  }
+  .reporting-workspace .legacy-report-output table .impact-roster-record-link {
+    white-space: nowrap;
+  }
+  .reporting-workspace .legacy-report-output table td > div {
+    padding: .15rem 0;
+    line-height: 1.5;
+  }
+}
