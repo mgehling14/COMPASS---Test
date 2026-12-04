@@ -1,3 +1,4 @@
+import { reportDatasetLabel } from './reportLabels'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import catalogData from './legacyReportCatalog.json'
 import { DEFAULT_REPORT_MAPPINGS, legacyLabel, type ReportMappings } from './reportMappings'
@@ -293,7 +294,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
               {result.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
               {Object.entries(result.datasets).map(([name, dataset]) => (
                 <div key={name}>
-                  <strong>{name}: </strong>
+                  <strong>{reportDatasetLabel(name)} </strong>
                   {dataset.unavailable ? <span>{dataset.unavailable}</span> : (
                     <>
                       <span>{dataset.rows?.length.toLocaleString()} row(s)</span>{' '}
@@ -304,7 +305,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
                           const value = row[field]
                           return typeof value === 'string' && result.displayIds[value] ? result.displayIds[value] : value === null || value === undefined ? '' : String(value)
                         }))])
-                        download(csv, `${report.id}-${name}.csv`)
+                        download(csv, `${report.title}-${reportDatasetLabel(name)}.csv`)
                       }}>Download Full Dataset</button>
                     </>
                   )}
@@ -322,7 +323,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
 
         <details className="reporting-disclosure">
           <summary>Report inclusion</summary>
-          <p className="hint">Archived records are excluded. Client Profiles marked cmps_excludefromreports = Yes (125570000), and records linked directly or through their Program Enrollments, are excluded. No or blank is included unless archived. Names and creators do not determine inclusion. IT Admin can change Report Inclusion on an opened Client Profile. Rerun reports after changing inclusion.</p>
+          <p className="hint">Archived records and clients marked as excluded from reports are omitted, along with their linked enrollments and records. IT Admin can update Report Inclusion on the Client Profile. Run the report again after changing inclusion.</p>
           {quarterly === 'program-metrics' ? <p className="hint">Program Metrics counts distinct clients separately for the quarter and the fiscal year to date. Use the report’s print and export actions to share the results.</p> : null}
           {quarterly === 'sage' || quarterly === 'voca' ? <p className="hint">VOCA funding only. Every client receiving a qualifying service also belongs to the requesting group. Counted-row downloads show how records contributed to the report.</p> : null}
           {quarterly === 'des-dv' || quarterly === 'des-sv' ? <p className="hint">DES quarterly reports include all funders and follow the October reporting year. Contributing records are available with the result.</p> : null}

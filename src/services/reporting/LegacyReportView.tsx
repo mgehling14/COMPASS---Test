@@ -1,3 +1,4 @@
+import { reportDatasetLabel } from './reportLabels'
 import { reportDateDisplay } from './reportDateDisplay'
 import { Component, createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { evaluateRdl, formatReportValue, rdlEvidenceRows } from './rdlExpressions'
@@ -56,7 +57,7 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
       return { axes: reportTableAxes(table, dataset.rows || [], context) }
     } catch (error) { return { error: String((error as Error)?.message || error) } }
   }, [context, result, table])
-  if (computed.error || !computed.axes) return <section className="legacy-report-unavailable"><h4>{table.dataset || table.name}</h4><p>{computed.error}</p><p>No zero totals have been substituted for this unavailable section.</p></section>
+  if (computed.error || !computed.axes) return <section className="legacy-report-unavailable"><h4>{reportDatasetLabel(table.dataset)}</h4><p>{computed.error}</p><p>No zero totals have been substituted for this unavailable section.</p></section>
   const axes = computed.axes
   const pageCount = Math.max(1, Math.ceil(axes.rows.length / 500)), currentPage = Math.min(page, pageCount - 1)
   try {
@@ -67,8 +68,8 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
       cell.items.some(item => item.kind === 'text' && item.paragraphs.some(runs => runs.some(run => run.value.trim())))).length > 1) : undefined
     const printHeaders = labelRow && ['Group', ...axes.columns.map(column => (labelRow[column.index]?.items || []).map(item =>
       item.kind === 'text' ? item.paragraphs.map(runs => runs.map(run => run.value).join('')).join(' ') : '').join(' ').trim())]
-    return <section className="legacy-report-section"><div className="legacy-report-scroll" role="region" aria-label={table.name + " report table"} tabIndex={0}><table style={style(table.style, context)}>
-      <caption className="legacy-report-section-name">{table.dataset} • {table.name}</caption>
+    return <section className="legacy-report-section"><div className="legacy-report-scroll" role="region" aria-label={reportDatasetLabel(table.dataset)} tabIndex={0}><table style={style(table.style, context)}>
+      <caption className="legacy-report-section-name">{reportDatasetLabel(table.dataset)}</caption>
       {printHeaders && <thead hidden><tr>{printHeaders.map((label, i) => <th scope="col" key={i}>{label}</th>)}</tr></thead>}
       {hasColumnHeaders ? <thead><tr>{hasRowHeaders ? <th scope="col">Group</th> : null}{axes.columns.map((column, index) => <th scope="col" key={index}>{column.headers.map((header, position) => <ReportItems key={position} items={header.member.header} context={header.context} result={result} />)}</th>)}</tr></thead> : null}
       <tbody>{(printAllPages ? axes.rows : axes.rows.slice(currentPage * 500, currentPage * 500 + 500)).map((row, rowPosition) => {
@@ -83,7 +84,7 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
         })}</tr>
       })}</tbody>
     </table></div>{!axes.rows.length ? <p className="hint">No matching detail rows for this section.</p> : null}{!printAllPages && axes.rows.length > 500 ? <><div className="legacy-report-actions"><button type="button" className="secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous detail page</button><span>Page {currentPage + 1} of {pageCount} • {axes.rows.length.toLocaleString()} grouped/detail rows</span><button type="button" className="secondary" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next detail page</button></div><p className="legacy-report-unavailable">Aggregates use all records; detail pages show 500 rows at a time. Download the full dataset for the complete detail list. The report PDF includes all pages of these rows.</p></> : null}</section>
-  } catch (error) { return <section className="legacy-report-unavailable"><h4>{table.dataset || table.name}</h4><p>Layout/calculation needs review: {String((error as Error)?.message || error)}</p></section> }
+  } catch (error) { return <section className="legacy-report-unavailable"><h4>{reportDatasetLabel(table.dataset)}</h4><p>Layout/calculation needs review: {String((error as Error)?.message || error)}</p></section> }
 }
 export default function LegacyReportView({ report: sourceReport, result, parameters, expandDetails = false, printAllPages = false, onOpenRecord }: { report: LegacyReport; result: LegacyReportResult; parameters: Record<string, unknown>; expandDetails?: boolean; printAllPages?: boolean; onOpenRecord?: OpenReportRecord }) {
   const [drill, setDrill] = useState<ReportRows | null>(null)

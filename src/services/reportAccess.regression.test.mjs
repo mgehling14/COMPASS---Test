@@ -35,6 +35,7 @@ function panel(native = true) {
   let firstState = true
   const Component = compile(panelSource, {
     react: { ...React, useState(initial) { const value = firstState && initial === '' ? catalog.reports[0].id : initial; firstState = false; return React.useState(value) } }, 'react/jsx-runtime': jsx,
+    './reportLabels': compile(readFileSync(new URL('./reporting/reportLabels.ts', import.meta.url), 'utf8')),
     './legacyReportCatalog.json': { default: catalog },
     './reportMappings': { DEFAULT_REPORT_MAPPINGS: defaultMappings, legacyLabel: (value) => value },
     './reportDataverse': { readReportSchema() { throw new Error('No metadata reads during render') } },
