@@ -754,3 +754,21 @@
   }
   .reporting-workspace .report-table-tools .hint { margin-inline-end: auto; font-size: .75rem; }
 }
+
+/* Keep drilldown tools secondary to the records they describe. */
+@media screen {
+  .reporting-workspace .report-drilldown-toolbar { display: flex; flex-wrap: wrap; gap: .4rem .75rem; align-items: end; margin: .5rem 0; }
+  .reporting-workspace .report-drilldown-toolbar .report-record-search { flex: 1 1 17rem; max-width: 28rem; margin: 0; gap: .2rem; font-size: .75rem; }
+  .reporting-workspace .report-drilldown-toolbar .report-record-search input { min-height: 34px; height: 34px; padding: .35rem .6rem; font-size: .85rem; }
+  .reporting-workspace .report-drilldown-toolbar .report-record-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; }
+  .reporting-workspace .report-drilldown-toolbar button.secondary,
+  .reporting-workspace .report-drilldown-meta button.secondary,
+  .reporting-workspace .report-drilldown-toolbar .report-column-chooser summary { min-height: 30px; padding: .3rem .5rem; font-size: .75rem; border-radius: 5px; }
+  .reporting-workspace .report-drilldown-toolbar > p { flex-basis: 100%; margin: 0; font-size: .75rem; }
+  .reporting-workspace .report-drilldown-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .65rem; margin: .35rem 0; }
+  .reporting-workspace .report-drilldown-meta > p { margin: 0 auto 0 0; font-size: .8rem; }
+  .reporting-workspace .report-drilldown-meta .report-table-tools { padding: 0; }
+  .reporting-workspace .report-counting-basis { padding: .3rem 0; }
+  .reporting-workspace .report-record-dialog > header { padding: .35rem 0; margin-bottom: .25rem; }
+  .reporting-workspace .quarterly-pager { margin: .35rem 0; font-size: .8rem; }
+}

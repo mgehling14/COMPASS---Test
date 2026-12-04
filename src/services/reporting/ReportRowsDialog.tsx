@@ -49,6 +49,7 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
     <header><h2 id="report-rows-heading">{data.title}</h2><button type="button" className="secondary" onClick={close}>Close</button></header>
     <details className="report-counting-basis"><summary>Counting basis</summary><p className="hint">{reportCountingUnit(data.title)}</p>
     {data.grain === 'calculation' && <p className="hint">These are the dataset rows used by this report formula. A record ID opens its Compass record. Some historical queries return a subtotal without its individual record IDs. Multiple rows can support one distinct count.</p>}</details>
+    <div className="report-drilldown-toolbar">
     <label className="report-record-search">Find a record
       <input type="search" value={search} placeholder="Client, program, record ID or date" onChange={event => { setSearch(event.target.value); setPage(0) }} />
     </label>
@@ -58,9 +59,10 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
       <button type="button" className="secondary" disabled={!data.rows.length} onClick={() => downloadReportRows(data.rows, reportFilename(data.title, '', 'All rows'), displayIds)}>Download all rows</button>
     </div>
     <p className="hint" role="status">{rows.length.toLocaleString()} matching records of {data.rows.length.toLocaleString()} total</p>
-    <p>{rows.length ? `Rows ${page * 50 + 1}–${Math.min((page + 1) * 50, rows.length)} of ${rows.length.toLocaleString()}` : search ? 'No records match your search.' : 'No contributing records.'}</p>
+    </div>
+    <div className="report-drilldown-meta"><p>{rows.length ? `Rows ${page * 50 + 1}–${Math.min((page + 1) * 50, rows.length)} of ${rows.length.toLocaleString()}` : search ? 'No records match your search.' : 'No contributing records.'}</p>
     {!data.columns && allFields.length > 12 && <button type="button" className="secondary" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? 'Show key columns' : `Show all ${allFields.length} columns`}</button>}
-    <ReportTableTools />
+    <ReportTableTools /></div>
     {rows.length > 0 && <div className="legacy-report-scroll quarterly-detail-grid" role="region" aria-label="Contributing records" tabIndex={0}><table><thead><tr>{fields.map(field => <th key={field} scope="col" aria-sort={sort?.key === field ? (sort.asc ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => { setSort({ key: field, asc: sort?.key === field ? !sort.asc : true }); setPage(0) }}>{heading(field)} <span aria-hidden="true">{sort?.key === field ? (sort.asc ? '↑' : '↓') : '↕'}</span></button><ColumnResizeHandle /></th>)}</tr></thead>
       <tbody>{rows.slice(page * 50, (page + 1) * 50).map((row, index) => <tr key={index}>{fields.map(field => {
