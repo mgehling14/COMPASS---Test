@@ -677,3 +677,10 @@
   .reporting-workspace .report-column-resize { inset-inline-end: 0; width: 14px; }
   .reporting-workspace .report-column-resize::after { left: 6px; }
 }
+
+@media screen {
+  .reporting-workspace .report-column-resize { opacity: 0; }
+  .reporting-workspace th:hover > .report-column-resize,
+  .reporting-workspace tr[data-report-labels] > td:hover > .report-column-resize,
+  .reporting-workspace .report-column-resize:focus-visible { opacity: 1; }
+}
