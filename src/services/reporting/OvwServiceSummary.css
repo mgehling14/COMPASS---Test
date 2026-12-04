@@ -1,7 +1,8 @@
 /* Program summaries remain readable while their source records scroll sideways. */
 @media screen {
+  .reporting-workspace .ovw-service-detail-section > .legacy-report-scroll { container-type: inline-size; }
   .reporting-workspace .ovw-service-summary-row > th { padding: 1rem; }
-  .reporting-workspace .ovw-service-summary-content { position: sticky; left: 1rem; width: min(100%, calc(100cqw - 5rem)); white-space: normal; }
+  .reporting-workspace .ovw-service-summary-content { position: sticky; left: 1rem; width: min(100%, calc(100cqw - 2rem)); white-space: normal; }
   .reporting-workspace .ovw-service-summary-content > .report-text-block { margin-bottom: .5rem; }
   .reporting-workspace .ovw-service-summary p { margin: 0 0 .75rem; color: var(--report-muted); font-size: .8rem; font-weight: 400; }
   .reporting-workspace .ovw-service-summary dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .25rem 1.5rem; margin: 0; }
