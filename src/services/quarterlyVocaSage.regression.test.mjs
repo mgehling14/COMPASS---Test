@@ -329,7 +329,7 @@ test('SAGE service hour rules reconcile once per service and expose ambiguous la
   add('Assessment', 'Adult', 200, { Funder: 'Other' })
   add('Assessment', 'Adult', 200, { DateofService: '2026-09-30' })
   const report = data.run('sage'), detail = section(report, 'sage-named-hours'), records = download(report, 'sage-classified-service-hours')
-  const expected = [['Case management', 9, 90, 0], ['Advocacy', 6, 120, 1], ['Needs review', 4, 90, 1]]
+  const expected = [['Case management', 10, 150, 0], ['Advocacy', 6, 120, 1], ['Needs review', 3, 30, 1]]
   for (const [label, count, minutes, missing] of expected) {
     const row = detail.rows.find(r => r.Program === TOTAL && r.Classification === label)
     assert.deepEqual([row.Occurrences, row.Minutes, row.Hours, row.MissingMinutes, row.Recipients], [count, minutes, minutes/60, missing, 1])
@@ -341,7 +341,7 @@ test('SAGE service hour rules reconcile once per service and expose ambiguous la
     if (label !== 'Needs review') assert.equal(contributed(metricEvidence(report, metric(report, label + ' hours')).rows), row.Hours)
   }
   assert.equal(new Set(records.map(s => s.SourceID)).size, records.length)
-  assert.match(report.warnings.join(' '), /4 VOCA-funded service record/)
+  assert.match(report.warnings.join(' '), /3 VOCA-funded service record/)
   data.snapshot.unavailableFields['Services.Service'] = 'Service label unavailable'
   const unavailable = data.run('sage')
   assert.match(section(unavailable, 'sage-named-hours').unavailable, /Service label unavailable/)

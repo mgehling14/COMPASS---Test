@@ -14,6 +14,7 @@ function sageHourClass(row: ReportRow): SageClass {
   const category = text(row, 'ServiceCategory'), service = text(row, 'Service').toLowerCase()
   if (/\b(?:intakes?|discharges?|assessments?|focus)\b/i.test(category + ' ' + service)) return 'Case management'
   if (/\bprotective[ -]+orders?[ -]+assistance\b/.test(service)) return 'Case management'
+  if (service === 'self-advocacy development') return 'Case management'
   const generalSupport = /\bgeneral[ -]+support\b/.test(service)
   const caseTerm = /\b(?:navigation|referrals?|development|care|child[ -]?care|relocation|coordination|preparation|interpretation|goal[ -]+setting|literacy|planning|coaching)\b/.test(service)
     || service === 'tech safety panning' || (!generalSupport && /\bsupport\b/.test(service))
@@ -651,7 +652,7 @@ export function calculateQuarterlyVocaSage(input: QuarterlyInput): QuarterlyCalc
       'DV Shelter includes CAAFA Shelter and Faith House. It also includes non-transitional Autumn House.',
       'Safety planning uses the physical and emotional safety-planning service choices. Counseling uses the individual counseling service choice.',
       'Intake, discharge, assessment and FOCUS are case management. Other case-management subcategories include navigation, referral, development, support except general support, care, relocation, coordination, childcare, preparation, interpretation, goal setting, literacy, planning, coaching and protective order assistance.',
-      'Advocacy includes other assistance, general support, advocacy, program information only and remaining identified services. Conflicting or unidentified subcategories are available under Needs review.',
+      'Self-Advocacy Development counts as case management. Advocacy includes other assistance, general support, advocacy, program information only and remaining identified services. Conflicting or unidentified subcategories are available under Needs review.',
     )
     sageServices(input, result, scopes, issue)
   } else {
