@@ -67,7 +67,7 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
       cell.items.some(item => item.kind === 'text' && item.paragraphs.some(runs => runs.some(run => run.value.trim())))).length > 1) : undefined
     const printHeaders = labelRow && ['Group', ...axes.columns.map(column => (labelRow[column.index]?.items || []).map(item =>
       item.kind === 'text' ? item.paragraphs.map(runs => runs.map(run => run.value).join('')).join(' ') : '').join(' ').trim())]
-    return <section className="legacy-report-section"><div className="legacy-report-scroll"><table style={style(table.style, context)}>
+    return <section className="legacy-report-section"><div className="legacy-report-scroll" role="region" aria-label={table.name + " report table"} tabIndex={0}><table style={style(table.style, context)}>
       <caption className="legacy-report-section-name">{table.dataset} • {table.name}</caption>
       {printHeaders && <thead hidden><tr>{printHeaders.map((label, i) => <th scope="col" key={i}>{label}</th>)}</tr></thead>}
       {hasColumnHeaders ? <thead><tr>{hasRowHeaders ? <th scope="col">Group</th> : null}{axes.columns.map((column, index) => <th scope="col" key={index}>{column.headers.map((header, position) => <ReportItems key={position} items={header.member.header} context={header.context} result={result} />)}</th>)}</tr></thead> : null}
