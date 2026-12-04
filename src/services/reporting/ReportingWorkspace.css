@@ -450,3 +450,15 @@
   .reporting-workspace :is(.quarterly-output, .report-record-dialog) tbody tr:hover { background: var(--report-wash); }
   .reporting-workspace :is(.quarterly-value-link, .report-value-link):hover { text-decoration-thickness: 2px; }
 }
+
+@media screen {
+  .theme-dark .reporting-workspace { --report-accent-ink: var(--bg-panel); }
+
+  @container reporting (max-width: 540px) {
+    .reporting-workspace .quarterly-tabs { flex-wrap: wrap; gap: .25rem; }
+    .reporting-workspace .quarterly-tabs button { min-height: 2.75rem; padding: .45rem .6rem; }
+    .reporting-workspace .quarterly-output table :is(th, td) { padding: .55rem .6rem; }
+    .reporting-workspace .quarterly-sheet > header { padding: .8rem .85rem; }
+    .reporting-workspace .quarterly-sheet .legacy-report-scroll { scrollbar-width: thin; }
+  }
+}
