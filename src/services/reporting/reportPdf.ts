@@ -17,8 +17,19 @@ const footerSpace = 53
 
 export async function generateReportPdf(input: ReportPdfInput): Promise<Blob> {
   const columnCount = (section: ReportPdfSection) => (section.rows || []).reduce((count, row) => Math.max(count, row.length), section.headers?.length || 0)
-  const landscape = input.sections.some(section => columnCount(section) > 5)
-  const pdf = new jsPDF({ orientation: landscape ? 'landscape' : 'portrait', unit: 'pt', format: 'letter', compress: true, putOnlyUsedFonts: true })
+  const widest = Math.max(0, ...input.sections.map(columnCount))
+  const landscape = widest > 5
+  // Keep every table as one column set. Wider reports use a larger sheet rather
+  // than moving their final programs/totals into a separate horizontal panel.
+  // AutoTable allocates the available width by content and wraps within cells.
+  const formats = [
+    { format: 'letter', width: 792 }, { format: 'legal', width: 1008 },
+    { format: 'tabloid', width: 1224 }, { format: 'a2', width: 1683.78 },
+    { format: 'a1', width: 2383.94 }, { format: 'a0', width: 3370.39 },
+  ]
+  const neededWidth = widest * 54 + 2 * margin
+  const format = landscape ? formats.find(candidate => candidate.width >= neededWidth)?.format || 'a0' : 'letter'
+  const pdf = new jsPDF({ orientation: landscape ? 'landscape' : 'portrait', unit: 'pt', format, compress: true, putOnlyUsedFonts: true })
   pdf.setProperties({ title: input.title, subject: input.subtitle, author: 'A New Leaf', creator: 'Compass' })
   for (const [file, data, style] of [['Regular', regular, 'normal'], ['SemiBold', semibold, 'bold']]) {
     const name = 'OpenSans-' + file + '.ttf'
@@ -87,66 +98,47 @@ export async function generateReportPdf(input: ReportPdfInput): Promise<Blob> {
       }
     }
     if (count) {
-      // Repeat the first column on each horizontal panel so wide records keep their identity.
-      const maxColumns = landscape ? 7 : 5
-      const columns = Array.from({ length: count }, (_, index) => index)
-      const groups = [columns.slice(0, maxColumns)]
-      for (let index = maxColumns; index < columns.length; index += maxColumns - 1) {
-        groups.push([0, ...columns.slice(index, index + maxColumns - 1)])
+      const continuation = section.title + ' (continued)'
+      const continuationHeight = section.title ? lineHeight(continuation, 9, true, 12) + 5 : 0
+      let firstPage: number
+      const table = layoutTable(pdf, {
+        head: headers.length ? [Array.from({ length: count }, (_, column) => headers[column] || '')] : [],
+        body: rows.map(row => Array.from({ length: count }, (_, column) => row[column] ?? '')),
+        tableWidth: usable, horizontalPageBreak: false,
+        startY: y,
+        margin: { left: margin, right: margin, top: contentTop + continuationHeight, bottom: footerSpace },
+        theme: 'plain', showHead: 'everyPage', rowPageBreak: 'avoid',
+        styles: { font: 'OpenSans', fontSize: 9, textColor: ink, cellPadding: 5, overflow: 'linebreak', valign: 'middle', lineColor: rule, lineWidth: { bottom: 0.4 } },
+        headStyles: { fillColor: green, textColor: '#FFFFFF', fontStyle: 'bold', fontSize: 8.5 },
+        alternateRowStyles: { fillColor: '#F1F6F2' },
+        willDrawPage: () => {
+          if (pdf.getNumberOfPages() > firstPage && section.title) {
+            font(9, true, green)
+            const lines: string[] = pdf.splitTextToSize(continuation, usable - 1)
+            lines.forEach((line, i) => pdf.text(line, margin, contentTop + 9 + i * 12))
+          }
+        },
+        didDrawPage: data => { if (data.cursor) y = data.cursor.y },
+      })
+      const headHeight = table.getHeadHeight(table.columns)
+      const firstRowHeight = table.body[0]?.height || 0
+      const availableOnFreshPage = floor - table.settings.margin.top - headHeight
+      // AutoTable keeps ordinary rows whole. Reserve the actual measured first
+      // row, or two lines when an oversized row must itself span pages.
+      const tableStartHeight = headHeight + (firstRowHeight > availableOnFreshPage ? 34 : firstRowHeight)
+      const together = introHeight + tableStartHeight
+      if (together <= floor - contentTop) space(together)
+      else space(headingHeight + Math.min(28, introHeight - headingHeight))
+      introduction()
+      const beforeSpace = pdf.getNumberOfPages()
+      space(tableStartHeight)
+      if (beforeSpace !== pdf.getNumberOfPages() && section.title) {
+        paragraph(continuation, 9, true, green, 12)
+        y += 5
       }
-      for (const [index, group] of groups.entries()) {
-        const tableTitle = groups.length > 1 ? `${section.title} · Columns ${index ? group[1] + 1 : 1}–${group[group.length - 1] + 1} of ${count}` : section.title
-        const continuation = tableTitle + ' (continued)'
-        const continuationHeight = tableTitle ? lineHeight(continuation, 9, true, 12) + 5 : 0
-        const bandHeight = groups.length > 1 ? lineHeight(tableTitle, 9, true, 14) + 4 : 0
-        let firstPage: number
-        const table = layoutTable(pdf, {
-          head: headers.length ? [group.map(column => headers[column] || '')] : [],
-          body: rows.map(row => group.map(column => row[column] ?? '')),
-          startY: y,
-          margin: { left: margin, right: margin, top: contentTop + continuationHeight, bottom: footerSpace },
-          theme: 'plain', showHead: 'everyPage', rowPageBreak: 'avoid',
-          styles: { font: 'OpenSans', fontSize: 9, textColor: ink, cellPadding: 5, overflow: 'linebreak', valign: 'middle', lineColor: rule, lineWidth: { bottom: 0.4 } },
-          headStyles: { fillColor: green, textColor: '#FFFFFF', fontStyle: 'bold', fontSize: 8.5 },
-          alternateRowStyles: { fillColor: '#F1F6F2' },
-          willDrawPage: () => {
-            if (pdf.getNumberOfPages() > firstPage && tableTitle) {
-              font(9, true, green)
-              const lines: string[] = pdf.splitTextToSize(continuation, usable - 1)
-              lines.forEach((line, i) => pdf.text(line, margin, contentTop + 9 + i * 12))
-            }
-          },
-          didDrawPage: data => { if (data.cursor) y = data.cursor.y },
-        })
-        const headHeight = table.getHeadHeight(table.columns)
-        const firstRowHeight = table.body[0]?.height || 0
-        const availableOnFreshPage = floor - table.settings.margin.top - headHeight
-        // AutoTable keeps ordinary rows whole. Reserve the actual measured first
-        // row, or two lines when an oversized row must itself span pages.
-        const tableStartHeight = headHeight + (firstRowHeight > availableOnFreshPage ? 34 : firstRowHeight)
-        if (!index) {
-          const together = introHeight + bandHeight + tableStartHeight
-          if (together <= floor - contentTop) space(together)
-          else space(headingHeight + Math.min(28, introHeight - headingHeight))
-          introduction()
-        } else {
-          const bandTotal = bandHeight + headHeight + table.body.reduce((sum, row) => sum + row.height, 0)
-          if (y + 16 + bandTotal <= floor) y += 16
-          else nextPage()
-        }
-        const beforeSpace = pdf.getNumberOfPages()
-        space(bandHeight + tableStartHeight)
-        if (groups.length > 1) {
-          paragraph(tableTitle, 9, true, green, 14)
-          y += 4
-        } else if (beforeSpace !== pdf.getNumberOfPages() && section.title) {
-          paragraph(continuation, 9, true, green, 12)
-          y += 5
-        }
-        table.settings.startY = y
-        firstPage = pdf.getNumberOfPages()
-        drawTable(pdf, table)
-      }
+      table.settings.startY = y
+      firstPage = pdf.getNumberOfPages()
+      drawTable(pdf, table)
     } else {
       space(headingHeight + Math.min(introHeight - headingHeight, 28))
       introduction()

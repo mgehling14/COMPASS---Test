@@ -734,3 +734,8 @@
   .reporting-workspace .quarterly-detail-grid th[aria-sort="ascending"] button > span,
   .reporting-workspace .quarterly-detail-grid th[aria-sort="descending"] button > span { opacity: .85; }
 }
+
+@media screen {
+  /* Group names need room before detail columns overflow on narrow screens. */
+  .reporting-workspace .legacy-report-output table th[scope="row"] { min-width: 11rem; }
+}

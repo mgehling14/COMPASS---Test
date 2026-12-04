@@ -40,7 +40,7 @@ test('a section heading and wrapped table head share a page with the first recor
   }
 })
 
-test('wide tables repeat row identifiers and preserve every column and oversized cell', async () => {
+test('wide tables keep every column together and preserve oversized cells', async () => {
   const headers = Array.from({ length: 13 }, (_, i) => 'Column-' + i)
   const rows = Array.from({ length: 4 }, (_, r) => headers.map((_, c) => 'R' + r + 'C' + c + '!'))
   rows[1][4] = Array.from({ length: 120 }, (_, i) => 'Detail-' + i + '!').join('\n')
@@ -48,7 +48,7 @@ test('wide tables repeat row identifiers and preserve every column and oversized
   const task = getDocument({ data: new Uint8Array(await blob.arrayBuffer()), useSystemFonts: false })
   const doc = await task.promise
   try {
-    assert.ok(doc.numPages >= 4)
+    assert.ok(doc.numPages >= 2)
     const pages = []
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n)
@@ -62,23 +62,61 @@ test('wide tables repeat row identifiers and preserve every column and oversized
     }
     const words = pages.join(' ').split(/\s+/)
     for (const row of rows) for (const value of row) {
-      for (const line of value.split('\n')) assert.equal(words.filter(word => word === line).length, row[0] === value ? 2 : 1, line)
+      for (const line of value.split('\n')) assert.equal(words.filter(word => word === line).length, 1, line)
     }
   } finally {
     await task.destroy()
   }
 })
 
-test('compact column bands share one page when the second band fits in full', async () => {
-  const headers = Array.from({ length: 9 }, (_, i) => 'Heading ' + i)
-  const rows = Array.from({ length: 3 }, (_, i) => headers.map((_, c) => 'Cell-' + i + '-' + c))
-  const blob = await module.exports.generateReportPdf({ title: 'Program totals', subtitle: '', sections: [{ title: 'Activity', headers, rows }] })
+test('nine-column demographics keeps REACH and Total in the same header and data rows', async () => {
+  const headers = ['Ethnicity', 'Autumn House', 'DV Outreach', 'CAAFA Shelter', 'DVHEART', 'DVSTOP', 'Faith House', 'REACH Center', 'Total']
+  const rows = [['Hispanic/Latino', '11', '86', '3', '1', '58', '70', '43', '242'], ['Total', '55', '409', '68', '7', '289', '192', '452', '1311']]
+  const blob = await module.exports.generateReportPdf({ title: 'Agency Demographics', subtitle: '', sections: [{ title: 'Ethnicity', headers, rows }] })
   const task = getDocument({ data: new Uint8Array(await blob.arrayBuffer()), useSystemFonts: false })
   const doc = await task.promise
   try {
     assert.equal(doc.numPages, 1)
     const { items } = await (await doc.getPage(1)).getTextContent()
-    assert.match(items.map(item => item.str).join(' '), /Cell-2-6.*Columns 8–9 of 9.*Cell-2-8/)
+    const text = items.map(item => item.str).join(' ')
+    assert.doesNotMatch(text, /Columns \d/)
+    const reach = items.find(item => item.str === 'REACH Center')
+    const outreach = items.find(item => item.str === 'DV Outreach')
+    const totals = items.filter(item => item.str === 'Total')
+    assert.ok(reach && outreach)
+    assert.equal(reach.transform[5], outreach.transform[5], 'program headers must share the same header row')
+    assert.ok(totals.some(item => item.transform[5] === reach.transform[5]), 'Total must remain alongside the program headers')
+    const firstValue = items.find(item => item.str === '11')
+    const lastValue = items.find(item => item.str === '242')
+    assert.equal(firstValue.transform[5], lastValue.transform[5], 'all values for a record must share a row')
+    assert.equal(items.filter(item => item.str === '1311').length, 1)
+  } finally {
+    await task.destroy()
+  }
+})
+
+test('very wide detail chooses a larger landscape sheet with one complete column set', async () => {
+  const headers = Array.from({ length: 34 }, (_, i) => 'Field-' + i)
+  const rows = [headers.map((_, c) => 'Value-' + c + '!')]
+  const blob = await module.exports.generateReportPdf({ title: 'Detailed records', subtitle: '', sections: [{ title: 'Records', headers, rows }] })
+  const task = getDocument({ data: new Uint8Array(await blob.arrayBuffer()), useSystemFonts: false })
+  const doc = await task.promise
+  try {
+    assert.equal(doc.numPages, 1)
+    const page = await doc.getPage(1)
+    assert.ok(page.view[2] > 1224, 'wide detail must use a larger sheet instead of tiny text or column bands')
+    const { items } = await page.getTextContent()
+    assert.doesNotMatch(items.map(item => item.str).join(' '), /Columns \d/)
+    for (const value of rows[0]) assert.equal(items.filter(item => item.str === value).length, 1, value)
+    const first = items.find(item => item.str === rows[0][0])
+    const last = items.find(item => item.str === rows[0][33])
+    assert.equal(first.transform[5], last.transform[5])
+    for (const item of items.filter(item => item.str?.trim())) {
+      const [x, y] = item.transform.slice(-2)
+      assert.ok(x >= 39 && x + item.width <= page.view[2] - 39, item.str + ' exceeds margins')
+      assert.ok(y >= 20 && y < page.view[3] - 20)
+      assert.ok(item.height >= 8, 'table text must stay legible at actual PDF size')
+    }
   } finally {
     await task.destroy()
   }
