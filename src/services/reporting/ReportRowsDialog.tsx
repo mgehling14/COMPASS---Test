@@ -1,3 +1,4 @@
+import { compareReportRecords } from './reportRecordCompare'
 import { reportRecordTarget } from './reportRecordTarget'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { reportDateDisplay } from './reportDateDisplay'
@@ -10,7 +11,6 @@ const labels: Record<string, string> = {
   T2_RecordID: 'Source record', voca_ID: 'VOCA form', Program_Name: 'Program name', ServiceStartDate: 'Program start date',
   ServiceEndDate: 'Program end date', DateofService: 'Service date', first_name: 'First name', last_name: 'Last name', dob: 'Client DOB',
 }
-const compare = new Intl.Collator('en-US', { numeric: true, sensitivity: 'base' })
 const heading = (field: string) => labels[field] || field.replaceAll('_', ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase())
 
 export default function ReportRowsDialog({ data, displayIds, recordSources, openRecord, close }: {
@@ -38,7 +38,7 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
     })) : data.rows
     if (!sort) return matching
     const value = (row: ReportRow) => String(row[sort.key] ?? '')
-    return [...matching].sort((a, b) => compare.compare(displayIds[value(a)] ?? value(a), displayIds[value(b)] ?? value(b)) * (sort.asc ? 1 : -1))
+    return [...matching].sort((a, b) => compareReportRecords(displayIds[value(a).toLowerCase()] ?? value(a), displayIds[value(b).toLowerCase()] ?? value(b)) * (sort.asc ? 1 : -1))
   }, [sort, data, displayIds, search])
   return <dialog ref={dialog} onCancel={close} className="report-record-dialog" aria-labelledby="report-rows-heading">
     <header><h2 id="report-rows-heading">{data.title}</h2><button type="button" className="secondary" onClick={close}>Close</button></header>

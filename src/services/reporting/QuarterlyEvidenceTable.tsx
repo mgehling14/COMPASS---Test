@@ -1,3 +1,4 @@
+import { compareReportRecords } from './reportRecordCompare'
 import { useMemo, useState } from 'react'
 import { reportDateDisplay } from './reportDateDisplay'
 import type { QuarterlyDownload, QuarterlyReportResult } from './quarterlyTypes'
@@ -20,7 +21,6 @@ const columns: DetailColumn[] = [
   { key: 'ServiceCategory', label: 'Service category' }, { key: 'Service', label: 'Service' }, { key: 'Subservice', label: 'Subservice' },
   { key: 'Reason', label: 'Reason' }, { key: 'Contribution', label: 'Contribution' },
 ]
-const compare = new Intl.Collator('en-US', { numeric: true, sensitivity: 'base' })
 const pageSize = 100
 
 export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
@@ -42,10 +42,10 @@ export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
   const ordered = useMemo(() => {
     if (!sort) return rows
     return rows.map(row => ({ row, value: String(row[sort.key] ?? result.recordContext?.(row)[sort.key] ?? '') }))
-      .sort((a, b) => compare.compare(a.value, b.value) * (sort.ascending ? 1 : -1)).map(item => item.row)
+      .sort((a, b) => compareReportRecords(a.value, b.value) * (sort.ascending ? 1 : -1)).map(item => item.row)
   }, [rows, sort, result])
   const visible = ordered.slice(page * pageSize, (page + 1) * pageSize).map(contextual)
-  const fields = columns.filter(c => ['ClientRecordID', 'Program', 'SourceRecordID', 'QualifyingDate', 'Contribution'].includes(c.key) || (result.recordContext && ['ClientName', 'DateOfBirth', 'ProgramStart', 'ProgramEnd'].includes(c.key)) || rows.some(r => r[c.key] != null && r[c.key] !== ''))
+  const fields = columns.filter(c => ['ClientRecordID', 'Program', 'SourceRecordID', 'QualifyingDate', 'Contribution'].includes(c.key) || (result.recordContext && ['ClientName', 'DateOfBirth', 'ProgramStart', 'ProgramEnd'].includes(c.key)) || detail.rows.some(r => r[c.key] != null && r[c.key] !== ''))
   if (!detail.rows.length) return <p>No contributing records in this period.</p>
   return <>
     <label className="report-record-search">Find a record
