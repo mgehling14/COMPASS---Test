@@ -47,8 +47,8 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
   }, [sort, data, displayIds, search])
   return <dialog ref={dialog} onCancel={close} className="report-record-dialog" aria-labelledby="report-rows-heading">
     <header><h2 id="report-rows-heading">{data.title}</h2><button type="button" className="secondary" onClick={close}>Close</button></header>
-    <p className="hint">{reportCountingUnit(data.title)}</p>
-    {data.grain === 'calculation' && <p className="hint">These are the dataset rows used by this report formula. A record ID opens its Compass record. Some historical queries return a subtotal without its individual record IDs. Multiple rows can support one distinct count.</p>}
+    <details className="report-counting-basis"><summary>Counting basis</summary><p className="hint">{reportCountingUnit(data.title)}</p>
+    {data.grain === 'calculation' && <p className="hint">These are the dataset rows used by this report formula. A record ID opens its Compass record. Some historical queries return a subtotal without its individual record IDs. Multiple rows can support one distinct count.</p>}</details>
     <label className="report-record-search">Find a record
       <input type="search" value={search} placeholder="Client, program, record ID or date" onChange={event => { setSearch(event.target.value); setPage(0) }} />
     </label>

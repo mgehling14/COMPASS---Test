@@ -58,6 +58,7 @@ export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
       <input type="search" value={search} placeholder="Client, program, record ID or date" onChange={event => { setSearch(event.target.value); setPage(0) }} />
     </label>
     <div className="report-record-actions">
+      <button type="button" className="secondary" disabled={!detail.rows.length} onClick={() => downloadReportRows(detail.rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'All rows'), result.displayIds)}>Download all rows</button>
       {search && <button type="button" className="secondary" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
       <button type="button" className="secondary" disabled={!rows.length} onClick={() => downloadReportRows(rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'Filtered rows'), result.displayIds)}>Download filtered rows</button>
       <details className="report-column-chooser"><summary>Columns ({fields.length})</summary><div>{availableFields.map(column => <label key={column.key}><input type="checkbox" checked={!hiddenColumns.includes(column.key)} disabled={fields.length === 1 && fields[0].key === column.key} onChange={event => setHiddenColumns(current => event.target.checked ? current.filter(key => key !== column.key) : [...current, column.key])} />{reportColumnLabel(column.label)}</label>)}</div></details>

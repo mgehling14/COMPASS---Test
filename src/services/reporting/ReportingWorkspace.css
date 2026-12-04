@@ -730,3 +730,10 @@
   }
 }
 @media print { .report-table-tools, .report-record-actions, .quarterly-review-actions { display: none !important; } }
+
+@media screen {
+  .reporting-workspace .report-counting-basis { border-bottom: 1px solid var(--report-line); padding: .65rem 0; }
+  .reporting-workspace .report-counting-basis summary { cursor: pointer; font-size: .85rem; color: var(--report-muted); }
+  .reporting-workspace .report-counting-basis p { margin: .5rem 0; }
+  .reporting-workspace .report-record-search { margin-top: .65rem; }
+}
