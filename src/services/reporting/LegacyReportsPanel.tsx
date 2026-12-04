@@ -73,12 +73,9 @@ function defaults(): Record<string, unknown> {
 }
 function download(content: string, name: string, type = 'text/csv;charset=utf-8') { const url = URL.createObjectURL(new Blob([content], { type })), link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }
 const reportPreferences = new Map<string, Record<string, unknown>>()
-const recentReportIds: string[] = []
 const shortReportTitle = (title: string) => title.replace(/\s*\(v[\d.]+\)$/, '').replace('Quarterly Report', 'Quarterly').replace('Monthly Report', 'Monthly')
 export default function LegacyReportsPanel({ canView, canManage, recordAccess }: { canView: boolean; canManage: boolean; recordAccess?: (source: string) => ReportRecordAccess | undefined }) {
   const [selected, setSelected] = useState('')
-  const [reportSearch, setReportSearch] = useState('')
-  const [recent, setRecent] = useState(() => [...recentReportIds])
   const [companion, setCompanion] = useState<{ id: string; parentResult: LegacyReportResult; parentProgress: string; parentExpanded: boolean } | null>(null)
   const activeId = companion?.id ?? selected
   const [recordTarget, setRecordTarget] = useState<{ source: string; id: string } | null>(null)
@@ -146,11 +143,7 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
     const family = quarterlyFamily({ id })
     setSelected(id)
     setParameters(reportPreferences.get(id) || { ...defaults(), ...(family ? quarterlyDefaults(family) : {}) })
-    if (id) {
-      const next = [id, ...recent.filter(value => value !== id)].slice(0, 4)
-      recentReportIds.splice(0, recentReportIds.length, ...next)
-      setRecent(next)
-    }
+
     clear()
   }
   function previousPeriod() {
@@ -228,15 +221,14 @@ export default function LegacyReportsPanel({ canView, canManage, recordAccess }:
   return (
     <article className="reporting-workspace" ref={workspace}>
       <nav className="reporting-navigation" aria-label="Report selection">
-        <label className="reporting-report-search">Find a report<input type="search" value={reportSearch} placeholder="Search reports" disabled={selectionDisabled} onChange={event => setReportSearch(event.target.value)} /></label>
         <label className="reporting-report-selector">
           Report
           <select value={selected} disabled={selectionDisabled} onChange={event => chooseReport(event.target.value)}>
             <option value="">Select a report</option>
-            {choices.filter(entry => entry.id === selected || entry.title.toLowerCase().includes(reportSearch.trim().toLowerCase())).map(entry => <option key={entry.id} value={entry.id}>{shortReportTitle(entry.title)}</option>)}
+            {choices.map(entry => <option key={entry.id} value={entry.id}>{shortReportTitle(entry.title)}</option>)}
           </select>
         </label>
-        {!!recent.length && <div className="reporting-recents"><span>Recent</span>{recent.map(id => { const entry = choices.find(item => item.id === id); return entry ? <button key={id} type="button" className="secondary" disabled={selectionDisabled} onClick={() => chooseReport(id)}>{shortReportTitle(entry.title)}</button> : null })}</div>}
+
       </nav>
 
       {selected ? <div className="reporting-content">

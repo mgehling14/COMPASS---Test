@@ -16,8 +16,8 @@ export default function ReportTableTools() {
     return () => observer.disconnect()
   })
   return <div className="report-table-tools" ref={ref}>
-    <button type="button" className="secondary" onClick={() => { const target = table(); if (target) fitReportWidths(target) }}>Fit columns</button>
-    <button type="button" className="secondary" onClick={() => { const target = table(); if (target) resetReportWidths(target) }}>Reset widths</button>
+    <button type="button" className="report-table-icon" aria-label="Fit columns" title="Fit columns to content" onClick={() => { const target = table(); if (target) fitReportWidths(target) }}><span aria-hidden="true">↔</span></button>
+    <button type="button" className="report-table-icon" aria-label="Reset widths" title="Restore default column widths" onClick={() => { const target = table(); if (target) resetReportWidths(target) }}><span aria-hidden="true">↺</span></button>
     {overflow && <span className="hint">Scroll horizontally to see more columns</span>}
   </div>
 }

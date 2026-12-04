@@ -707,12 +707,7 @@
     border-radius: 8px; background: var(--report-surface); box-shadow: 0 6px 24px #0002;
   }
   .reporting-workspace .report-column-chooser label { display: flex; gap: .5rem; align-items: center; padding: .3rem; }
-  .reporting-workspace .reporting-navigation { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(15rem, 2fr); gap: .8rem; align-items: end; }
-  .reporting-workspace .reporting-report-search { display: grid; gap: .35rem; font-size: .875rem; font-weight: 600; }
-  .reporting-workspace .reporting-report-search input { min-height: 2.5rem; padding: .5rem .65rem; border: 1px solid var(--report-control-line); border-radius: 7px; background: var(--report-surface); color: var(--report-ink); font: inherit; }
-  .reporting-workspace .reporting-recents { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
-  .reporting-workspace .reporting-recents > span { color: var(--report-muted); font-size: .8rem; }
-  .reporting-workspace .reporting-recents button { padding: .35rem .6rem; font-size: .8rem; }
+  .reporting-workspace .reporting-navigation { display: block; }
   .reporting-workspace .reporting-version { font-size: .8rem; color: var(--report-muted); }
   .reporting-workspace .reporting-field-error [aria-invalid=true] { border-color: #ad3e32; }
   .reporting-workspace .reporting-field-error .error { max-width: 18rem; font-size: .8rem; }
@@ -725,7 +720,6 @@
   .report-column-resize::after { visibility: hidden; }
   .report-column-resize:hover::after, .report-column-resize:focus-visible::after { visibility: visible; }
   @container reporting (max-width: 600px) {
-    .reporting-workspace .reporting-navigation { grid-template-columns: minmax(0, 1fr); }
     .reporting-workspace .report-column-chooser > div { inset-inline: auto 0; min-width: min(16rem, 75vw); }
   }
 }
@@ -736,4 +730,27 @@
   .reporting-workspace .report-counting-basis summary { cursor: pointer; font-size: .85rem; color: var(--report-muted); }
   .reporting-workspace .report-counting-basis p { margin: .5rem 0; }
   .reporting-workspace .report-record-search { margin-top: .65rem; }
+}
+
+
+@media screen {
+  .reporting-workspace .report-table-tools {
+    justify-content: flex-end;
+    gap: .2rem;
+    padding: .15rem .5rem;
+    min-height: 0;
+    background: transparent;
+  }
+  .reporting-workspace .report-table-tools .report-table-icon {
+    display: inline-grid; place-items: center;
+    min-width: 24px; width: 24px; min-height: 24px; height: 24px;
+    padding: 0; border: 0; border-radius: 4px;
+    background: transparent; box-shadow: none;
+    color: var(--report-muted); font: 1rem/1 var(--body-font);
+  }
+  .reporting-workspace .report-table-tools .report-table-icon:hover,
+  .reporting-workspace .report-table-tools .report-table-icon:focus-visible {
+    background: var(--report-wash); color: var(--report-ink);
+  }
+  .reporting-workspace .report-table-tools .hint { margin-inline-end: auto; font-size: .75rem; }
 }
