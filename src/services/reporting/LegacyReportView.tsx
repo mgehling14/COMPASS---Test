@@ -47,7 +47,7 @@ function OvwServiceSummary({ summary, context, result }: { summary: NonNullable<
   const printAllPages = useContext(PrintAllPages)
   // PDF extraction keeps the authored labels and separators, once per program.
   if (printAllPages) return <div className="ovw-service-summary-print">{evaluateRdl(summary.item.paragraphs[0][0].value, context) as string}</div>
-  return <div className="ovw-service-summary"><p>Service counts can include the same client more than once.</p><dl>{summary.metrics.map(metric => {
+  return <div className="ovw-service-summary"><p>Service counts can include the same client more than once.</p>{'\n'}<dl>{summary.metrics.map(metric => {
     const displayed = formatReportValue(evaluateRdl(metric.expression, context))
     return <div key={metric.expression}><dt>{metric.label}: </dt><dd>{actions ? <button type="button" className="report-value-link" aria-label={`View contributing rows for ${metric.label}, ${displayed}`} onClick={() => {
       const rows = rdlEvidenceRows(metric.expression, context)
@@ -114,7 +114,7 @@ function ReportTable({ table, context, result }: { table: TableItem; context: Ex
           const cell = table.rows[row.index]?.[column.index]
           return cell && visibleItems(cell.items, intersectReportCell(row, column, axes.context))
         })
-        return <Fragment key={rowPosition}>{showSummary && <tr data-report-summary className="ovw-service-summary-row"><th scope="row" colSpan={axes.columns.length + 1}><div className="ovw-service-summary-content">{summaryHeading.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}<OvwServiceSummary summary={ovwSummary!} context={summaryHeader.context} result={result} /></div></th></tr>}{!skipLabels && <tr data-report-labels={(!hasRowHeaders && labelRows[row.index]) || undefined} data-report-summary={summaryOnly || undefined}>{hasRowHeaders ? <th scope="row" colSpan={summaryOnly ? axes.columns.length + 1 : undefined}>{bodyHeaders.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}</th> : null}{!summaryOnly && axes.columns.map((column, columnPosition) => {
+        return <Fragment key={rowPosition}>{showSummary && <tr data-report-summary className="ovw-service-summary-row"><th scope="row" colSpan={axes.columns.length + 1}><div className="ovw-service-summary-content">{summaryHeading.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}{'\n'}<OvwServiceSummary summary={ovwSummary!} context={summaryHeader.context} result={result} /></div></th></tr>}{!skipLabels && <tr data-report-labels={(!hasRowHeaders && labelRows[row.index]) || undefined} data-report-summary={summaryOnly || undefined}>{hasRowHeaders ? <th scope="row" colSpan={summaryOnly ? axes.columns.length + 1 : undefined}>{bodyHeaders.map((header, index) => <ReportItems key={index} items={header.member.header} context={header.context} result={result} />)}</th> : null}{!summaryOnly && axes.columns.map((column, columnPosition) => {
           if (skip) { skip--; return null }
           const cell = table.rows[row.index]?.[column.index]
           if (!cell) throw new Error('RDL body and group hierarchy do not align.')

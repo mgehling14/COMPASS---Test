@@ -61,6 +61,8 @@ test('screen summary is one compact label/count grid per program, with no duplic
   assert.equal((html.match(/Service counts can include the same client more than once/g) || []).length, 2)
   assert.match(html, /aria-label="View contributing rows for Crisis interventions, 2"[^>]*>2<\/button>/)
   assert.doesNotMatch(html, /OVW Service Toggle|The service counts below are not distinct|# of /)
+  const extractedText = html.replace(/<[^>]*>/g, '')
+  assert.match(extractedText, /DVSTOP\s+Service counts can include the same client more than once\.\s+Civil legal advocacy/)
   for (const row of rows) {
     assert.equal((html.match(new RegExp(row.svcs_RecordID, 'g')) || []).length, 1)
     assert.equal((html.match(new RegExp(row.Client_ProfileID, 'g')) || []).length, 1)

@@ -55,7 +55,7 @@ export default function ReportRowsDialog({ data, displayIds, recordSources, open
     </label>
     <div className="report-record-actions">
       {search && <button type="button" className="report-action report-action-link" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
-      <details className="report-download-menu" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}><summary><ReportActionIcon name="download" /><span>Download</span></summary><div>
+      <details className="report-download-menu" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}><summary><ReportActionIcon name="download" /><span>Download</span></summary><div>
         <button type="button" className="report-action report-action-link" aria-label="Download all rows" disabled={!data.rows.length} onClick={() => downloadReportRows(data.rows, reportFilename(data.title, '', 'All rows'), displayIds)}>All rows</button>
         {search && <button type="button" className="report-action report-action-link" aria-label="Download filtered rows" disabled={!rows.length} onClick={() => downloadReportRows(rows, reportFilename(data.title, '', 'Filtered rows'), displayIds)}>Matching rows</button>}
       </div></details>

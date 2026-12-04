@@ -60,7 +60,7 @@ export function QuarterlyEvidenceTable({ detail, result, onOpenRecord }: {
     </label>
     <div className="report-record-actions">
       {search && <button type="button" className="report-action report-action-link" onClick={() => { setSearch(''); setPage(0) }}>Clear search</button>}
-      <details className="report-download-menu" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}><summary><ReportActionIcon name="download" /><span>Download</span></summary><div>
+      <details className="report-download-menu" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}><summary><ReportActionIcon name="download" /><span>Download</span></summary><div>
         <button type="button" className="report-action report-action-link" aria-label="Download all rows" disabled={!detail.rows.length} onClick={() => downloadReportRows(detail.rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'All rows'), result.displayIds)}>All rows</button>
         {search && <button type="button" className="report-action report-action-link" aria-label="Download filtered rows" disabled={!rows.length} onClick={() => downloadReportRows(rows.map(contextual), reportFilename(detail.title, result.quarterly.period.start + ' to ' + result.quarterly.period.end, 'Filtered rows'), result.displayIds)}>Matching rows</button>}
       </div></details>

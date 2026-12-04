@@ -626,3 +626,29 @@ test('legacy calculation column toggle uses the same inline icon action as other
   const expanded = hooks.render(Dialog, { data: { title: 'Calculation details', rows: [row] }, displayIds: {}, close: () => {} })
   assert.equal(button(expanded, 'Key columns').props['aria-expanded'], true)
 })
+
+
+test('Escape closes only an open export menu and returns focus to its summary', () => {
+  function menu(tree) {
+    if (!React.isValidElement(tree)) return undefined
+    if (tree.type === 'details' && tree.props.className === 'report-download-menu') return tree
+    return React.Children.toArray(tree.props.children).map(menu).find(Boolean)
+  }
+  const evidenceHooks = hookHarness()
+  const Evidence = moduleLoader({ react: evidenceHooks.react })('QuarterlyEvidenceTable').QuarterlyEvidenceTable
+  const evidence = evidenceHooks.render(Evidence, { detail: { title: 'Services', rows: [{ Contribution: 1 }] }, result: { displayIds: {}, quarterly: { period: {} } } })
+  const dialogHooks = hookHarness()
+  const Dialog = moduleLoader({ react: dialogHooks.react })('ReportRowsDialog').default
+  const dialog = dialogHooks.render(Dialog, { data: { title: 'Calculation details', rows: [{ Contribution: 1 }] }, displayIds: {}, close: () => { throw new Error('The parent dialog must stay open') } })
+  for (const tree of [evidence, dialog]) {
+    const calls = []
+    const target = { open: true, querySelector: selector => { assert.equal(selector, 'summary'); return { focus: () => calls.push('focus') } } }
+    const handler = menu(tree).props.onKeyDown
+    handler({ key: 'Escape', currentTarget: target, preventDefault: () => calls.push('prevent'), stopPropagation: () => calls.push('stop') })
+    assert.equal(target.open, false)
+    assert.deepEqual(calls, ['prevent', 'stop', 'focus'])
+    target.open = true
+    handler({ key: 'Enter', currentTarget: target, preventDefault: () => { throw new Error('Unrelated key consumed') }, stopPropagation: () => { throw new Error('Unrelated key stopped') } })
+    assert.equal(target.open, true)
+  }
+})
