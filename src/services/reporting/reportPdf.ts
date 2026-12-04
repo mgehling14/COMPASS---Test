@@ -139,7 +139,11 @@ export async function generateReportPdf(input: ReportPdfInput): Promise<Blob> {
       // AutoTable keeps ordinary rows whole. Reserve the actual measured first
       // row, or two lines when an oversized row must itself span pages.
       const tableStartHeight = headHeight + (firstRowHeight > availableOnFreshPage ? 34 : firstRowHeight)
-      const together = introHeight + tableStartHeight
+      const tableHeight = headHeight + table.body.reduce((sum, row) => sum + row.height, 0)
+      // Keep compact summaries intact, including their footer Total. Bound the
+      // reserved space so large or heavily wrapped tables still paginate normally.
+      const keepCompact = table.body.length <= 8 && tableHeight <= (floor - contentTop) / 3
+      const together = introHeight + (keepCompact ? tableHeight : tableStartHeight)
       if (together <= floor - contentTop) space(together)
       else space(headingHeight + Math.min(28, introHeight - headingHeight))
       introduction()

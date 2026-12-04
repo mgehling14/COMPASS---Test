@@ -63,3 +63,20 @@ test('quarterly PDF period days stay unchanged and generated time uses Phoenix y
   assert.equal(content.sections[1].paragraphs[0], 'Dates for 12/01/2025 through 12/31/2025.')
   assert.equal(result.quarterly.sections[0].rows[0].date, '2025-12-31')
 })
+
+test('SASP demographic PDF retains the footer total after every body category', () => {
+  const output = outputFixture()
+  const table = output.children[2]
+  const categories = [['Male', '4'], ['Female', '18'], ['Other', '2'], ['Unknown/Not Reported', '0']]
+  const body = categories.map(values => ({ cells: values.map(cell), hasAttribute: () => false }))
+  const footer = { cells: ['Total', '24'].map(cell), hasAttribute: () => false }
+  table.tBodies = [{ rows: body }]
+  table.tFoot = { rows: [footer] }
+  // HTMLTableElement.rows includes head, body and footer rows in this order.
+  table.rows = [...table.tHead.rows, ...body, ...table.tFoot.rows]
+  const content = buildReportPrintContent({ title: 'SASP MUSKIE Report', parameters: [] }, {
+    generatedAt: '2026-12-04T16:00:00Z', warnings: [], datasets: {}, displayIds: {},
+  }, {}, output)
+  assert.deepEqual(JSON.parse(JSON.stringify(content.sections[0].rows)), [...categories, ['Total', '24']])
+  assert.equal(content.sections[0].rows.filter(row => row[0] === 'Total').length, 1)
+})

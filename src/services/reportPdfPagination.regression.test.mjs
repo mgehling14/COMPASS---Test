@@ -40,6 +40,29 @@ test('a section heading and wrapped table head share a page with the first recor
   }
 })
 
+test('compact demographics keep all categories and the footer total on one page', async () => {
+  const rows = [['Male', '4'], ['Female', '14'], ['Other', '2'], ['Unknown/Not Reported', '0'], ['Total', '20']]
+  const blob = await module.exports.generateReportPdf({ title: 'SASP MUSKIE', subtitle: '', sections: [
+    { title: 'Background', paragraphs: [Array(31).fill('Introduction.').join('\n')] },
+    { title: 'Gender', headers: ['Gender', 'Total'], rows },
+  ] })
+  const task = getDocument({ data: new Uint8Array(await blob.arrayBuffer()), useSystemFonts: false })
+  const doc = await task.promise
+  try {
+    assert.equal(doc.numPages, 2)
+    const pages = []
+    for (let n = 1; n <= doc.numPages; n++) {
+      const { items } = await (await doc.getPage(n)).getTextContent()
+      pages.push(items.map(item => item.str).join(' '))
+    }
+    assert.doesNotMatch(pages[0], /Gender|Unknown\/Not Reported/)
+    assert.match(pages[1], /Gender.*Male.*Female.*Other.*Unknown\/Not Reported.*Total.*20/)
+    assert.doesNotMatch(pages[1], /continued/)
+  } finally {
+    await task.destroy()
+  }
+})
+
 test('wide tables keep every column together and preserve oversized cells', async () => {
   const headers = Array.from({ length: 13 }, (_, i) => 'Column-' + i)
   const rows = Array.from({ length: 4 }, (_, r) => headers.map((_, c) => 'R' + r + 'C' + c + '!'))

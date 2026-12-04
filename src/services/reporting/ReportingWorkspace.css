@@ -822,7 +822,7 @@
   .reporting-workspace .report-panel-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; padding: .85rem 1rem; background: var(--report-wash); }
   .reporting-workspace .report-panel-heading > .sasp-muskie-section-heading { flex: 1 1 14rem; min-width: 0; margin: 0; padding: 0; background: transparent; font-size: .9rem; }
   .reporting-workspace .report-panel-heading > .legacy-report-actions { flex: 0 0 auto; margin: 0 0 0 auto; padding: 0; gap: .6rem; }
-  .reporting-workspace .sasp-muskie-table th.sasp-muskie-number { text-align: right; }
+  .reporting-workspace .sasp-muskie-table th.sasp-muskie-number { text-align: right; padding-right: .85rem; }
   .reporting-workspace .glendale-report-output .report-table-card { display: grid; grid-template-rows: subgrid; grid-row: span 2; row-gap: 0; align-self: stretch; }
   .reporting-workspace .glendale-report-output .report-table-card > .legacy-report-scroll { align-self: start; }
   .reporting-workspace .report-table-title { padding: .85rem 1rem; font-size: .875rem; font-weight: 600; align-self: stretch; }
