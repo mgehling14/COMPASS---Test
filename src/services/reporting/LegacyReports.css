@@ -60,3 +60,31 @@
   .sasp-muskie-output { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .des-bos-form { border: 0; padding: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+@media screen {
+  @container reporting (max-width: 540px) {
+    .des-bos-form-meta > div { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+    .des-bos-form-meta dd { overflow-wrap: anywhere; }
+  }
+}
+
+@media screen {
+  .reporting-workspace .legacy-report-output { background: var(--report-surface); color: var(--report-ink); }
+  .reporting-workspace .legacy-report-output[data-rdl-expanded] [style*="color:"] { color: inherit !important; }
+  .reporting-workspace .legacy-report-output[data-rdl-expanded] [style*="background-color:"] {
+    background: var(--report-wash) !important; color: var(--report-ink) !important;
+  }
+  .reporting-workspace .legacy-report-output[data-rdl-expanded] > div[style*="background-color:"] {
+    border-inline-start: 3px solid var(--report-accent); padding: .45rem .65rem;
+  }
+  .reporting-workspace .legacy-report-output :is(th, td) { border-color: var(--report-line); }
+  .reporting-workspace .legacy-report-output :is(.report-value-link, .impact-roster-record-link) {
+    color: var(--report-accent); text-decoration: underline; text-underline-offset: .15em;
+  }
+  .reporting-workspace .sasp-muskie-section-heading { background: var(--report-wash); color: var(--report-ink); }
+  .reporting-workspace :is(.sasp-muskie-table th, .sasp-muskie-table .sasp-muskie-number, .sasp-muskie-total > td, .des-bos-form th) {
+    background: var(--report-wash); color: var(--report-ink);
+  }
+  .reporting-workspace :is(.des-bos-form, .des-bos-form header > *, .sasp-muskie-frequency-heading, .sasp-muskie-demographic-period, .sasp-muskie-table caption) { color: var(--report-ink); }
+  .reporting-workspace .legacy-report-section-name { color: var(--report-muted); }
+}

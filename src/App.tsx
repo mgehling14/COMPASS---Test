@@ -2387,6 +2387,15 @@ function AppWorkspace({ previewSession, onStartPreview, previewBusy, initialPrev
   const [myWorkNavExpanded, setMyWorkNavExpanded] = useState(false)
   const [reportsNavExpanded, setReportsNavExpanded] = useState(false)
   const [selectedReportsPage, setSelectedReportsPage] = useState<ReportsPageKey>('reporting')
+  const compactNavQuery = '(max-width: 1100px), (max-width: 1366px) and (pointer: coarse)'
+  const [compactNav, setCompactNav] = useState(() => window.matchMedia(compactNavQuery).matches)
+  useEffect(() => {
+    const media = window.matchMedia(compactNavQuery)
+    const update = () => setCompactNav(media.matches)
+    media.addEventListener('change', update)
+    update()
+    return () => media.removeEventListener('change', update)
+  }, [])
   const workspaceDrawer = useRef<HTMLDialogElement>(null)
   const [impactClientReturn, setImpactClientReturn] = useState(false)
   const [selectedMyWorkPage, setSelectedMyWorkPage] = useState<MyWorkPageKey>('case-load')
@@ -10752,88 +10761,11 @@ useEffect(() => {
     </aside>
   }
 
-  const headerLogoSrc = compassLogo
-
-  useEffect(() => {
-    window.localStorage.setItem('compass-theme', theme)
-  }, [theme])
-
-  return (
-    <div className={`compass-app theme-${theme}`}>
-      {recordSaveResult ? <RecordSaveDialog result={recordSaveResult}
-        canOpenClient={canOpenSavedClient() && !!(recordSaveResult.clientId || recordSaveResult.enrollmentId)}
-        clientUnavailableReason={!canOpenSavedClient() ? 'Your assigned COMPASS role does not allow viewing Client Profiles in this program.' : undefined}
-        canCreateAnotherService={canStartAnotherService()}
-        onCreateAnotherService={startAnotherService}
-        onChoose={chooseRecordSaveDestination} /> : null}
-      <div className="aurora" aria-hidden="true" />
-
-      <header className="top-nav">
-        <div className="top-nav-main">
-          <div className="top-nav-brand-wrap">
-            <img
-              src={headerLogoSrc}
-              alt="Compass"
-              className="top-nav-logo"
-            />
-          </div>
-
-          {view === 'home' ? (
-            selectedHub ? <span className="chip subtle top-nav-context-chip">{hubLabel(selectedHub)}</span> : null
-          ) : (
-            <span className="chip subtle top-nav-context-chip">IT Admin</span>
-          )}
-        </div>
-
-        <MessageRefreshBanner messages={homeMessages.messages} now={homeMessages.now} />
-
-        <div className="actions">
-          <AppVersionBadge />
-          {IS_WAVE2_SANDBOX ? <button type="button" className="secondary"
-            disabled={activeFormSaving || importingRoles || importingBeds || funderAdminSaving || savingRoleIndex !== null || savingPicklistIndex !== null || archiveActionLoading}
-            onClick={() => {
-              if (activeFormSession && !window.confirm('Opening Wave 2 preview will discard the open, unsaved form. Continue?')) return
-              openWave2Preview()
-            }}>Wave 2 preview</button> : null}
-          <button
-            className="theme-toggle"
-            type="button"
-            aria-pressed={theme === 'dark'}
-            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-          >
-            <span aria-hidden="true">{theme === 'light' ? '☾' : '☀'}</span>
-            {theme === 'light' ? 'Dark mode' : 'Light mode'}
-          </button>
-          {canAccessRoleAdmin ? (
-            <button className="secondary top-nav-admin-button" onClick={() => setView(view === 'home' ? 'admin' : 'home')}>
-              {view === 'home' ? 'IT Admin' : 'Back to Home'}
-            </button>
-          ) : null}
-          <input
-            ref={rolesFileRef}
-            className="hidden-input"
-            type="file"
-            accept=".xlsx,.xls"
-            onChange={(event) => { void onPickRoleWorkbook(event) }} disabled={isUserPreview}
-          />
-        </div>
-      </header>
-
-      {view === 'home' ? (
-        <main className="dashboard-shell workspace-with-drawer">
-          <div className="workspace-nav-rail">
-            <button type="button" aria-label="Open workspace navigation" title="Open workspace navigation" aria-haspopup="dialog" aria-controls="compass-workspace-navigation" onClick={() => workspaceDrawer.current?.showModal()}>
-              <span aria-hidden="true">☰</span>
-            </button>
-          </div>
-          <dialog ref={workspaceDrawer} id="compass-workspace-navigation" className="workspace-nav-drawer" aria-label="Workspace navigation" onClick={event => {
-            if (event.target === event.currentTarget) event.currentTarget.close()
-          }}>
+  const workspaceMenu = view === 'home' ? (
             <nav aria-label="Workspace" onClick={event => {
               if (event.target instanceof Element && event.target.closest('button.app-nav-item, button.hub-nav-dropdown-item')) workspaceDrawer.current?.close()
             }}>
-            <button type="button" className="workspace-drawer-close" aria-label="Close workspace navigation" onClick={() => workspaceDrawer.current?.close()}>×</button>
+            {compactNav && <button type="button" className="workspace-drawer-close" aria-label="Close workspace navigation" onClick={() => workspaceDrawer.current?.close()}>×</button>}
             <section className="panel sidebar-panel app-nav-panel">
               <div className="sidebar-head">
                 <p className="eyebrow">Workspace</p>
@@ -11021,7 +10953,90 @@ useEffect(() => {
               </div>
             </section>
             </nav>
+  ) : null
+
+  const headerLogoSrc = compassLogo
+
+  useEffect(() => {
+    window.localStorage.setItem('compass-theme', theme)
+  }, [theme])
+
+  return (
+    <div className={`compass-app theme-${theme}`}>
+      {recordSaveResult ? <RecordSaveDialog result={recordSaveResult}
+        canOpenClient={canOpenSavedClient() && !!(recordSaveResult.clientId || recordSaveResult.enrollmentId)}
+        clientUnavailableReason={!canOpenSavedClient() ? 'Your assigned COMPASS role does not allow viewing Client Profiles in this program.' : undefined}
+        canCreateAnotherService={canStartAnotherService()}
+        onCreateAnotherService={startAnotherService}
+        onChoose={chooseRecordSaveDestination} /> : null}
+      <div className="aurora" aria-hidden="true" />
+
+      <header className="top-nav">
+        <div className="top-nav-main">
+          <div className="top-nav-brand-wrap">
+            <img
+              src={headerLogoSrc}
+              alt="Compass"
+              className="top-nav-logo"
+            />
+          </div>
+
+          {view === 'home' ? (
+            selectedHub ? <span className="chip subtle top-nav-context-chip">{hubLabel(selectedHub)}</span> : null
+          ) : (
+            <span className="chip subtle top-nav-context-chip">IT Admin</span>
+          )}
+        </div>
+
+        <MessageRefreshBanner messages={homeMessages.messages} now={homeMessages.now} />
+
+        <div className="actions">
+          <AppVersionBadge />
+          {IS_WAVE2_SANDBOX ? <button type="button" className="secondary"
+            disabled={activeFormSaving || importingRoles || importingBeds || funderAdminSaving || savingRoleIndex !== null || savingPicklistIndex !== null || archiveActionLoading}
+            onClick={() => {
+              if (activeFormSession && !window.confirm('Opening Wave 2 preview will discard the open, unsaved form. Continue?')) return
+              openWave2Preview()
+            }}>Wave 2 preview</button> : null}
+          <button
+            className="theme-toggle"
+            type="button"
+            aria-pressed={theme === 'dark'}
+            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+          >
+            <span aria-hidden="true">{theme === 'light' ? '☾' : '☀'}</span>
+            {theme === 'light' ? 'Dark mode' : 'Light mode'}
+          </button>
+          {canAccessRoleAdmin ? (
+            <button className="secondary top-nav-admin-button" onClick={() => setView(view === 'home' ? 'admin' : 'home')}>
+              {view === 'home' ? 'IT Admin' : 'Back to Home'}
+            </button>
+          ) : null}
+          <input
+            ref={rolesFileRef}
+            className="hidden-input"
+            type="file"
+            accept=".xlsx,.xls"
+            onChange={(event) => { void onPickRoleWorkbook(event) }} disabled={isUserPreview}
+          />
+        </div>
+      </header>
+
+      {view === 'home' ? (
+        <main className={compactNav ? "dashboard-shell workspace-with-drawer" : "dashboard-shell workspace-with-sidebar"}>
+          {compactNav ? <>
+          <div className="workspace-nav-rail">
+            <button type="button" aria-label="Open workspace navigation" title="Open workspace navigation" aria-haspopup="dialog" aria-controls="compass-workspace-navigation" onClick={() => workspaceDrawer.current?.showModal()}>
+              <span aria-hidden="true">☰</span>
+            </button>
+          </div>
+          <dialog ref={workspaceDrawer} id="compass-workspace-navigation" className="workspace-nav-drawer" aria-label="Workspace navigation" onClick={event => {
+            if (event.target === event.currentTarget) event.currentTarget.close()
+          }}>
+            {workspaceMenu}
           </dialog>
+          </> : <aside className="dashboard-sidebar">{workspaceMenu}</aside>}
 
           <section className={`hub-main${selectedAppNav === 'reports' && selectedReportsPage === 'reporting' ? ' hub-main--reporting' : ''}`}>
             {selectedAppNav === 'home' ? <HomeMessages state={homeMessages} /> : selectedAppNav === 'reports' ? selectedReportsPage === 'reporting' ? (
