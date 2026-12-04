@@ -26,6 +26,7 @@ function loader(dependencies = {}) {
         if (key === 'react') return React
         if (key === 'react/jsx-runtime') return JSX
         if (key === '../desDvReport') return { ...load('../desDvReport'), currentReportDate: () => '2026-10-20' }
+        if (key === './reporting/reportDateDisplay') return load('reportDateDisplay')
         if (key.startsWith('./')) return load(key.slice(2))
         throw Error('Unexpected dependency ' + key)
       },

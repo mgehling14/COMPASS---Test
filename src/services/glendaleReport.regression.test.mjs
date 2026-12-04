@@ -26,6 +26,7 @@ function loader(dependencies = {}, globals = {}) {
         if (key.endsWith('.css')) return {}
         if (key.endsWith('.json')) return { default: JSON.parse(readFileSync(new URL('./reporting/' + key.slice(2), import.meta.url), 'utf8')) }
         if (key === '../desDvReport') return load('../desDvReport')
+        if (key === './reporting/reportDateDisplay') return load('reportDateDisplay')
         if (key.startsWith('./')) return load(key.slice(2))
         throw new Error('Unexpected import ' + key)
       }, ...globals,
@@ -209,7 +210,9 @@ test('section downloads and screen share the report palette and layouts, block u
   assert.match(html, /Eligible households first counted/i); assert.match(html, /household’s head/i)
   for (const section of plan.GLENDALE_SECTIONS) {
     const word = exportsApi.glendaleSectionWord(section.name, result.datasets[section.name], '2026-07-01', '2026-07-31')
-    for (const color of ['#7d256e', '#096052', '#bbd63d', '#4e4f4f']) assert.ok(word.includes(color))
+    for (const color of ['#15594A', '#21382F', '#FFFFFF', '#C9D9D0']) assert.ok(word.includes(color))
+    assert.match(word, /td\{background:#FFFFFF;color:#21382F\}/)
+    assert.doesNotMatch(word, /\.number\{[^}]*background|\.total(?: td| \.number)?\{[^}]*background/)
     assert.ok(exportsApi.glendaleSectionCsv(section.name, result.datasets[section.name]).includes(section.columns[0]))
     assert.throws(() => exportsApi.glendaleSectionCsv(section.name, { unavailable: 'Missing' }), /unavailable/)
   }
@@ -219,6 +222,20 @@ test('section downloads and screen share the report palette and layouts, block u
   assert.ok(exportsApi.glendaleSectionCsv('Glendale_DataNeeds', malicious).includes("'=SUM(1,1)"))
   const word = exportsApi.glendaleSectionWord('Glendale_DataNeeds', malicious, '', '')
   assert.doesNotMatch(word, /<script>/); assert.match(word, /&lt;script&gt;/)
+})
+
+test('Glendale CSV and Word display all selected and table dates consistently without changing source counts', async () => {
+  const f = fixture(); f.enrollment(f.client())
+  const result = await f.run(), before = JSON.stringify(result)
+  for (const section of plan.GLENDALE_SECTIONS) {
+    const csv = exportsApi.glendaleSectionCsv(section.name, result.datasets[section.name])
+    const word = exportsApi.glendaleSectionWord(section.name, result.datasets[section.name], '2026-07-01', '2026-07-31')
+    assert.equal(csv.split('\r\n')[0], section.columns.map(column => '"' + column + '"').join(','))
+    assert.doesNotMatch(csv + word, /\b\d{4}-\d{2}-\d{2}\b/)
+    assert.match(word, /07\/01\/2026 through 07\/31\/2026/)
+    assert.doesNotMatch(word, /#7d256e|#bbd63d|#4e4f4f/)
+  }
+  assert.equal(JSON.stringify(result), before)
 })
 
 test('runner loads July fiscal history and date-scoped bed stays without any funder fields', async () => {

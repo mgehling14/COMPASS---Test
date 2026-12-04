@@ -117,7 +117,13 @@ export async function generateReportPdf(input: ReportPdfInput): Promise<Blob> {
         theme: 'plain', showHead: 'everyPage', rowPageBreak: 'avoid',
         styles: { font: 'OpenSans', fontSize: 9, textColor: ink, cellPadding: 5, overflow: 'linebreak', valign: 'middle', lineColor: rule, lineWidth: { bottom: 0.4 } },
         headStyles: { fillColor: green, textColor: '#FFFFFF', fontStyle: 'bold', fontSize: 8.5 },
-        alternateRowStyles: { fillColor: '#F1F6F2' },
+        alternateRowStyles: { fillColor: false },
+        didParseCell: data => {
+          if (data.section === 'body' && /^(total|agency total|all programs(?: \(distinct\))?)$/i.test(String(Array.isArray(data.row.raw) ? data.row.raw[0] || '' : '').trim())) {
+            data.cell.styles.fontStyle = 'bold'
+            data.cell.styles.lineWidth = { top: 0.7, bottom: 0.4 }
+          }
+        },
         willDrawPage: () => {
           if (pdf.getNumberOfPages() > firstPage && section.title) {
             font(9, true, green)

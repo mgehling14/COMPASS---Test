@@ -1,3 +1,5 @@
+import { reportDateDisplay } from './reporting/reportDateDisplay'
+
 // Read-only DES DV prototype. Counting history is rebuilt for each report;
 // no client/enrollment is marked counted and no source record is modified.
 export const PEOPLE_PROGRAMS = ['CAAFA Shelter', 'DVSTOP', 'Faith House'] as const
@@ -147,5 +149,5 @@ export function calculateDesDvReport(input: ReportInput, start: string, end: str
   return result
 }
 export function reportCsv(rows: Array<Array<string | number>>): string {
-  return rows.map((row) => row.map((value) => { const text = String(value); return `"${(/^[\s]*[=+@-]|^[\t\r]/.test(text) ? "'" : '') + text.replace(/"/g, '""')}"` }).join(',')).join('\r\n')
+  return rows.map((row, index) => row.map((value) => { const text = index > 0 && typeof value === 'string' ? reportDateDisplay(value) : String(value); return `"${(/^[\s]*[=+@-]|^[\t\r]/.test(text) ? "'" : '') + text.replace(/"/g, '""')}"` }).join(',')).join('\r\n')
 }

@@ -19,7 +19,7 @@ function loader(dependencies = {}, globals = {}) {
     const module = { exports: {} }; cache.set(name, module.exports)
     vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText, {
       module, exports: module.exports, Date, Map, Set, Intl, AbortController, DOMException, URL, structuredClone, setTimeout, clearTimeout, console, ...globals,
-      require(key) { if (key in dependencies) return dependencies[key]; if (key === 'react') return React; if (key === 'react/jsx-runtime') return jsxRuntime; if (key.startsWith('./')) return load(key.slice(2)); if (key.startsWith('../')) return load(key); throw Error('Unexpected import ' + key) },
+      require(key) { if (key in dependencies) return dependencies[key]; if (key === 'react') return React; if (key === 'react/jsx-runtime') return jsxRuntime; if (key === './reporting/reportDateDisplay') return load('reportDateDisplay'); if (key.startsWith('./')) return load(key.slice(2)); if (key.startsWith('../')) return load(key); throw Error('Unexpected import ' + key) },
     })
     cache.set(name, module.exports); return module.exports
   }

@@ -11,7 +11,7 @@ function load(name) {
   const path = name.startsWith('../') ? name.slice(3) : 'reporting/' + name
   const source = readFileSync(new URL(`./${path}.ts`, import.meta.url), 'utf8'), module = { exports: {} }
   cache.set(name, module.exports)
-  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText, { module, exports: module.exports, Date, Map, Set, WeakMap, structuredClone, require(key) { return load(key.startsWith('./') ? key.slice(2) : key) } })
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } }).outputText, { module, exports: module.exports, Date, Map, Set, WeakMap, structuredClone, require(key) { return load(key === './reporting/reportDateDisplay' ? 'reportDateDisplay' : key.startsWith('./') ? key.slice(2) : key) } })
   return module.exports
 }
 const { calculateQuarterlyProgramMetrics } = load('quarterlyProgramMetrics'), { quarterlyPeriod } = load('quarterlyPlan')

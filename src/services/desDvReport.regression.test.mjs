@@ -10,7 +10,7 @@ function load(file, dependencies = {}, globals = {}) {
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module, exports: module.exports, Date, Map, Set, URL, URLSearchParams, AbortController, DOMException, ...globals, require: (name) => { if (name in dependencies) return dependencies[name]; throw Error(`Unexpected import ${name}`) } })
   return module.exports
 }
-const api = load('./desDvReport.ts'), rules = { ...api.DEFAULT_REPORT_RULES }
+const api = load('./desDvReport.ts', { './reporting/reportDateDisplay': load('./reporting/reportDateDisplay.ts') }), rules = { ...api.DEFAULT_REPORT_RULES }
 const client = (changes = {}) => ({ id: 'client-1', recordId: 'CP-001', name: 'Example Client', birthDate: '1990-03-01', tanf: 'No', ...changes })
 const enrollment = (changes = {}) => ({ id: 'pe-1', recordId: 'PE-001', clientId: 'client-1', program: 'CAAFA Shelter', start: '2026-09-01', end: '', status: 'Enrolled', clientType: 'Adult', tanf: 'Yes', ...changes })
 const stay = (changes = {}) => ({ id: 'be-1', recordId: 'BE-001', enrollmentId: 'pe-1', start: '2026-09-01', end: '2026-10-01', ...changes })
@@ -137,6 +137,17 @@ test('calculations are read-only and repeatable; exporting guards CSV formulas a
   assert.equal(JSON.stringify(run(data)), JSON.stringify(run(data)))
   assert.equal(JSON.stringify(data), before)
   assert.match(api.reportCsv([[' =SUM(1,2)', 'a"b', '@test']]), /"' =SUM\(1,2\)","a""b","'@test"/)
+})
+
+test('CSV displays body dates and Phoenix timestamps without changing headers, values or formula protection', () => {
+  const rows = [['ServiceDate', 'GeneratedAt', 'Count', 'Formula', 'Quoted'], ['2026-11-01', '2026-12-04T14:42:30.772Z', 12, ' =SUM(1,2)', 'a"b']]
+  const before = JSON.stringify(rows)
+  const csv = api.reportCsv(rows)
+  assert.equal(csv.split('\r\n')[0], '"ServiceDate","GeneratedAt","Count","Formula","Quoted"')
+  assert.match(csv, /"11\/01\/2026","12\/04\/2026 07:42 AM MST","12"/)
+  assert.match(csv, /"' =SUM\(1,2\)","a""b"/)
+  assert.doesNotMatch(csv, /2026-11-01|2026-12-04/)
+  assert.equal(JSON.stringify(rows), before)
 })
 
 function dataHarness({ duplicate = false, invalidLookup = false, failRead = false, aborted = false, outsideParent = false } = {}) {

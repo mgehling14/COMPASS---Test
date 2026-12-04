@@ -38,7 +38,7 @@ let dates
 function compileDates() {
   if (dates) return dates
   const module = { exports: {} }
-  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('./desDvReport.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module, exports: module.exports, Date })
+  vm.runInNewContext(ts.transpileModule(readFileSync(new URL('./desDvReport.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module, exports: module.exports, Date, require: key => { assert.equal(key, './reporting/reportDateDisplay'); return loader()('reportDateDisplay') } })
   return dates = module.exports
 }
 const load = loader({ './reportDataverse': {} }), plan = load('saspMuskiePlan'), calculator = load('saspMuskieReport'), exportsApi = load('saspMuskieExport')
@@ -210,6 +210,8 @@ test('Monthly contains all visible sections before Annual, without another selec
     assert.match(block, /<table class="sasp-muskie-table">/)
     assert.doesNotMatch(block, /<details|Entire selected range/)
   }
+  assert.match(html, /class="report-table-grid"/)
+  assert.doesNotMatch(html, /\b\d{4}-\d{2}-\d{2}\b/)
   assert.equal(JSON.stringify(result), before, 'Reorganizing the display must not change data/counts')
 })
 test('Monthly and Annual exports contain only their own frequency; Word uses the DES/OVW report palette', async () => {
@@ -226,7 +228,12 @@ test('Monthly and Annual exports contain only their own frequency; Word uses the
     assert.ok(word.includes('<h2>' + frequency + ' — ' + section.title + '</h2>'))
     assert.ok(!word.includes('<td>' + other + '</td>'))
     assert.ok(!word.includes('<td>Selected range</td>'))
-    for (const color of ['#7d256e', '#096052', '#bbd63d', '#4e4f4f']) assert.ok(word.includes(color))
+    for (const color of ['#15594A', '#21382F', '#FFFFFF', '#C9D9D0']) assert.ok(word.includes(color))
+    assert.match(word, /td\{background:#FFFFFF;color:#21382F\}/)
+    assert.doesNotMatch(word, /\.number\{[^}]*background|\.total(?: td| \.number)?\{[^}]*background/)
+    assert.doesNotMatch(csv + word, /\b\d{4}-\d{2}-\d{2}\b/)
+    assert.match(word, /01\/01\/2026 through 03\/31\/2026/)
+    assert.doesNotMatch(word, /#7d256e|#bbd63d|#4e4f4f/)
   }
   assert.equal(JSON.stringify(result), before)
   const css = readFileSync(new URL('./reporting/LegacyReports.css', import.meta.url), 'utf8')

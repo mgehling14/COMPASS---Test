@@ -22,6 +22,7 @@ function loader(dependencies = {}) {
         if (key in dependencies) return dependencies[key]
         if (key === 'react') return React
         if (key === 'react/jsx-runtime') return jsx
+        if (key === './reporting/reportDateDisplay') return load('reportDateDisplay')
         if (key.startsWith('./')) return load(key.slice(2))
         if (key === '../desDvReport') return load(key)
         throw new Error('Unexpected import ' + key)
