@@ -680,7 +680,6 @@
 
 @media screen {
   .reporting-workspace .report-column-resize { opacity: 0; }
-  .reporting-workspace th:hover > .report-column-resize,
-  .reporting-workspace tr[data-report-labels] > td:hover > .report-column-resize,
+  .reporting-workspace .report-column-resize:hover,
   .reporting-workspace .report-column-resize:focus-visible { opacity: 1; }
 }
